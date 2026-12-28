@@ -1264,7 +1264,8 @@
       '<div id="banda-gps" class="banda-gps"></div>' +
       '<div id="mapa" class="mapa"></div>' +
       '<div class="leyenda-mapa"><span><i class="punto rojo"></i>Supera umbral</span><span><i class="punto amarillo"></i>Cerca</span>' +
-      '<span><i class="punto verde"></i>Bajo umbral</span><span><i class="punto"></i>Sin monitoreos</span></div>';
+      '<span><i class="punto verde"></i>Bajo umbral</span><span><i class="punto"></i>Sin monitoreos</span>' +
+      (datos.lugares.length ? '<span><i class="punto lugar"></i>Casco</span>' : '') + '</div>';
 
     if (sinDibujar.length) {
       html += '<h2>Lotes sin dibujar <span class="contador">' + sinDibujar.length + '</span></h2><div class="lista">' +
@@ -1358,7 +1359,7 @@
     datos.lugares.forEach(function (lugar) {
       if (!lugar.punto) return;
       var marca = L.marker(lugar.punto, {
-        icon: L.divIcon({ className: 'marca-lugar', html: icono('casa') + '<span>' + esc(lugar.nombre) + '</span>', iconSize: null, iconAnchor: [16, 16] }),
+        icon: L.divIcon({ className: 'marca-lugar', html: icono('casa') + '<span>' + esc(lugar.nombre) + '</span>', iconSize: null, iconAnchor: [19, 19] }),
         keyboard: false
       });
       if (!campo.dibujo) marca.bindPopup(function () { return popupLugar(lugar); }, { maxWidth: 240 });

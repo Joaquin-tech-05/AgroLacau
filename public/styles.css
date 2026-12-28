@@ -267,5 +267,8 @@ button:disabled { opacity: 0.6; cursor: default; }
 
 /* Puntos de referencia del mapa (casco, etc.) */
 .marca-lugar { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-.marca-lugar .ic { width: 32px; height: 32px; padding: 6px; border-radius: 50%; background: var(--verde-oscuro); color: var(--blanco); border: 2px solid var(--blanco); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
-.marca-lugar span { background: rgba(29, 36, 32, 0.78); color: var(--blanco); font-weight: 700; font-size: 12px; padding: 2px 7px; border-radius: 7px; }
+/* Violeta: distinto del semáforo, del azul del GPS y del gris de los lotes sin datos. */
+:root { --color-lugar: #6250d6; }
+.marca-lugar .ic { width: 38px; height: 38px; padding: 7px; border-radius: 50%; background: var(--color-lugar); color: var(--blanco); border: 3px solid var(--blanco); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); }
+.marca-lugar span { background: var(--color-lugar); color: var(--blanco); font-weight: 800; font-size: 13px; padding: 3px 8px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, 0.8); }
+.punto.lugar { background: var(--color-lugar); }
