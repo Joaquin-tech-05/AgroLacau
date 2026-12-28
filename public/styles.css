@@ -272,3 +272,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 .marca-lugar .ic { width: 38px; height: 38px; padding: 7px; border-radius: 50%; background: var(--color-lugar); color: var(--blanco); border: 3px solid var(--blanco); box-shadow: 0 1px 6px rgba(0, 0, 0, 0.5); }
 .marca-lugar span { background: var(--color-lugar); color: var(--blanco); font-weight: 800; font-size: 13px; padding: 3px 8px; border-radius: 7px; border: 1px solid rgba(255, 255, 255, 0.8); }
 .punto.lugar { background: var(--color-lugar); }
+
+/* Selector "Pintar por" del mapa */
+.color-mapa { align-items: center; margin: 0 0 10px; }
+.color-mapa > span { font-size: 13px; font-weight: 700; color: var(--texto-suave); padding: 0 6px 0 8px; white-space: nowrap; }
+.leaflet-tooltip.etiqueta-lote small { display: block; font-weight: 600; font-size: 10px; opacity: 0.85; text-align: center; }
+.mapa-lejos .leaflet-tooltip.etiqueta-lote, .mapa-lejos .marca-lugar span { display: none; }

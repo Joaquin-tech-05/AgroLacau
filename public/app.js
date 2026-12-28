@@ -1042,6 +1042,14 @@
         guardar();
         location.hash = '#/campo/mapa';
         return true;
+      case 'color-mapa':
+        modoColorElegido = el.dataset.valor;
+        try { localStorage.setItem(CLAVE_COLOR_MAPA, el.dataset.valor); } catch (e) { /* sin almacenamiento: dura hasta recargar */ }
+        document.querySelectorAll('#color-mapa button').forEach(function (b) { b.classList.toggle('activo', b === el); });
+        var leyenda = document.getElementById('leyenda-mapa');
+        if (leyenda) leyenda.innerHTML = leyendaMapa();
+        pintarLotesEnMapa();
+        return true;
       case 'vista-grafico':
         campo.vistaGrafico = el.dataset.valor;
         vistaGraficos();
@@ -1149,6 +1157,37 @@
   var VISTA_INICIAL = { centro: [-34.6, -60.9], zoom: 7 };
   var COLOR_ESTADO = { rojo: '#c0392b', amarillo: '#d99a06', verde: '#3f8f4a' };
   var COLOR_SIN_DATOS = '#e7ebe2';
+  // Colores fijos por cultivo (paleta categórica, en orden; no se reutilizan los del semáforo).
+  var COLOR_CULTIVO = {
+    'Soja 1ra': '#2a78d6',
+    'Soja 2da': '#1baf7a',
+    'Maíz': '#eb6834',
+    'Girasol': '#eda100',
+    'Trigo': '#e87ba4',
+    'Otro': '#8a8f87'
+  };
+  var CLAVE_COLOR_MAPA = 'agrolacau-color-mapa';
+
+  // Cómo se pintan los lotes en el mapa: 'cultivo' o 'semaforo' (se recuerda en cada teléfono).
+  var modoColorElegido = null;
+  function modoColorMapa() {
+    if (modoColorElegido) return modoColorElegido;
+    try { return localStorage.getItem(CLAVE_COLOR_MAPA) === 'semaforo' ? 'semaforo' : 'cultivo'; } catch (e) { return 'cultivo'; }
+  }
+
+  function leyendaMapa() {
+    var html;
+    if (modoColorMapa() === 'cultivo') {
+      var presentes = CULTIVOS.filter(function (c) { return lotesDibujados().some(function (l) { return cultivoEn(l) === c; }); });
+      html = (presentes.length ? presentes : ['Soja 1ra', 'Soja 2da', 'Maíz']).map(function (c) {
+        return '<span><i class="punto" style="background:' + COLOR_CULTIVO[c] + '"></i>' + c + '</span>';
+      }).join('') + '<span><i class="punto"></i>Sin cultivo</span>';
+    } else {
+      html = '<span><i class="punto rojo"></i>Supera umbral</span><span><i class="punto amarillo"></i>Cerca</span>' +
+        '<span><i class="punto verde"></i>Bajo umbral</span><span><i class="punto"></i>Sin monitoreos</span>';
+    }
+    return html + (datos.lugares.length ? '<span><i class="punto lugar"></i>Casco</span>' : '');
+  }
 
   // Estado de la pantalla (se limpia al salir).
   var campo = {
@@ -1262,10 +1301,11 @@
     var sinDibujar = datos.lotes.filter(function (l) { return !l.contorno || l.contorno.length < 3; }).sort(porNombre);
     var html = '<h1>Mapa y gráficos</h1>' + pestaniasCampo('mapa') +
       '<div id="banda-gps" class="banda-gps"></div>' +
+      '<div class="opciones chico color-mapa" id="color-mapa"><span>Pintar por:</span>' +
+      '<button type="button" data-accion="color-mapa" data-valor="cultivo" class="' + (modoColorMapa() === 'cultivo' ? 'activo' : '') + '">Cultivo</button>' +
+      '<button type="button" data-accion="color-mapa" data-valor="semaforo" class="' + (modoColorMapa() === 'semaforo' ? 'activo' : '') + '">Semáforo</button></div>' +
       '<div id="mapa" class="mapa"></div>' +
-      '<div class="leyenda-mapa"><span><i class="punto rojo"></i>Supera umbral</span><span><i class="punto amarillo"></i>Cerca</span>' +
-      '<span><i class="punto verde"></i>Bajo umbral</span><span><i class="punto"></i>Sin monitoreos</span>' +
-      (datos.lugares.length ? '<span><i class="punto lugar"></i>Casco</span>' : '') + '</div>';
+      '<div class="leyenda-mapa" id="leyenda-mapa">' + leyendaMapa() + '</div>';
 
     if (sinDibujar.length) {
       html += '<h2>Lotes sin dibujar <span class="contador">' + sinDibujar.length + '</span></h2><div class="lista">' +
@@ -1310,6 +1350,10 @@
     var referencias = L.layerGroup([L.tileLayer(CAPA_CAMINOS, opciones), L.tileLayer(CAPA_NOMBRES, opciones)]).addTo(campo.mapa);
     L.control.layers(null, { 'Caminos y nombres': referencias }, { position: 'topright' }).addTo(campo.mapa);
     campo.capaLotes = L.layerGroup().addTo(campo.mapa);
+    // Con poco zoom los nombres de los lotes se amontonan: se muestran al acercarse.
+    function nombresSegunZoom() { campo.mapa.getContainer().classList.toggle('mapa-lejos', campo.mapa.getZoom() < 13); }
+    campo.mapa.on('zoomend', nombresSegunZoom);
+    nombresSegunZoom();
     // El punto de ubicación va por encima de los nombres de los lotes.
     campo.mapa.createPane('gps').style.zIndex = 660;
 
@@ -1344,14 +1388,21 @@
     campo.capaLotes.clearLayers();
     lotesDibujados().forEach(function (l) {
       if (campo.dibujo && campo.dibujo.loteId === l.id) return;
+      var porCultivo = modoColorMapa() === 'cultivo';
+      var cultivo = cultivoEn(l);
       var estado = estadoLote(l);
+      var relleno = porCultivo ? (cultivo ? COLOR_CULTIVO[cultivo] || COLOR_CULTIVO.Otro : COLOR_SIN_DATOS)
+        : (estado ? COLOR_ESTADO[estado] : COLOR_SIN_DATOS);
+      var conColor = relleno !== COLOR_SIN_DATOS;
       var poligono = L.polygon(l.contorno, {
         color: '#ffffff',
         weight: 2,
-        fillColor: estado ? COLOR_ESTADO[estado] : COLOR_SIN_DATOS,
-        fillOpacity: estado ? 0.45 : 0.3
+        fillColor: relleno,
+        fillOpacity: conColor ? 0.5 : 0.3
       });
-      poligono.bindTooltip(esc(l.nombre), { permanent: true, direction: 'center', className: 'etiqueta-lote' });
+      // Al pintar por cultivo, la etiqueta también lo dice (no depende solo del color).
+      poligono.bindTooltip(esc(l.nombre) + (porCultivo && cultivo ? '<small>' + esc(cultivo) + '</small>' : ''),
+        { permanent: true, direction: 'center', className: 'etiqueta-lote' });
       if (!campo.dibujo) poligono.bindPopup(function () { return popupLote(l); }, { maxWidth: 260 });
       poligono.addTo(campo.capaLotes);
     });
