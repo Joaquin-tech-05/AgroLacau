@@ -2,7 +2,8 @@
 // Por cada lote, monitoreo o producto gana la versión modificada más recientemente;
 // lo que se borró en cualquier lado queda borrado. Lo usan la app y el servidor.
 (function (raiz) {
-  var COLECCIONES = ['lotes', 'monitoreos', 'aplicaciones'];
+  // lugares: puntos de referencia del mapa (por ejemplo, el casco).
+  var COLECCIONES = ['lotes', 'monitoreos', 'aplicaciones', 'lugares'];
 
   function combinar(a, b) {
     a = a || {};

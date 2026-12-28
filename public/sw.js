@@ -1,6 +1,6 @@
 // Service worker: guarda la app en el teléfono para que abra sin señal.
 // Al cambiar archivos de la app, subir VERSION para que los teléfonos descarguen la nueva.
-var VERSION = 'v3';
+var VERSION = 'v4';
 var CACHE_APP = 'agrolacau-app-' + VERSION;
 var CACHE_FUENTES = 'agrolacau-fuentes';
 var CACHE_MAPA = 'agrolacau-mapa';

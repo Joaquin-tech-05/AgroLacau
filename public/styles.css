@@ -264,3 +264,8 @@ button:disabled { opacity: 0.6; cursor: default; }
 .tabla-datos table { width: 100%; border-collapse: collapse; background: var(--blanco); border-radius: 10px; overflow: hidden; font-size: 14px; margin-top: 6px; }
 .tabla-datos th, .tabla-datos td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--fondo); }
 .tabla-datos th { background: var(--oliva-suave); color: var(--verde-oscuro); }
+
+/* Puntos de referencia del mapa (casco, etc.) */
+.marca-lugar { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.marca-lugar .ic { width: 32px; height: 32px; padding: 6px; border-radius: 50%; background: var(--verde-oscuro); color: var(--blanco); border: 2px solid var(--blanco); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); }
+.marca-lugar span { background: rgba(29, 36, 32, 0.78); color: var(--blanco); font-weight: 700; font-size: 12px; padding: 2px 7px; border-radius: 7px; }

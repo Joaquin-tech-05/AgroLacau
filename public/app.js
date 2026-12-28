@@ -45,7 +45,7 @@
 
   var CLAVE = 'agrolacau-v1';
   var CLAVE_EQUIPO = 'agrolacau-clave-equipo';
-  var COLECCIONES = ['lotes', 'monitoreos', 'aplicaciones'];
+  var COLECCIONES = ['lotes', 'monitoreos', 'aplicaciones', 'lugares'];
 
   // Estado de la sincronización con el equipo.
   var sync = { estado: 'desconectado', mensaje: '', ultima: null, pendiente: false, enCurso: false, repetir: false, temporizador: null };
@@ -72,6 +72,7 @@
     planilla: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
     mapa: '<path d="M9 3 3 5.5V21l6-2.5 6 2.5 6-2.5V3l-6 2.5Z"/><path d="M9 3v15.5M15 5.5V21"/>',
     grafico: '<path d="M3 3v18h18"/><path d="m7 15 4-5 3 3 5-7"/>',
+    casa: '<path d="M3 11 12 3l9 8"/><path d="M5 9.5V21h14V9.5"/><path d="M10 21v-6h4v6"/>',
     ubicacion: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3"/>',
     nube: '<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z"/>',
     regla: '<path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.4 2.4 0 0 1 0-3.4l2.6-2.6a2.4 2.4 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2"/>'
@@ -144,6 +145,7 @@
     var actual = campaniaDeFecha(hoy());
     d.campania = d.campania || actual;
     d.aplicaciones = d.aplicaciones || [];
+    d.lugares = d.lugares || [];
     d.umbrales = d.umbrales || umbralesIniciales();
     // Antes había un solo umbral por plaga: se usa para las dos etapas.
     Object.keys(d.umbrales).forEach(function (cultivo) {
@@ -1001,8 +1003,8 @@
         iniciarGps();
         if (campo.posicion) {
           // Muestra a la vez dónde estás y el lote al que vas.
-          lote = buscarLote(campo.destinoId);
-          campo.mapa.fitBounds([[campo.posicion.lat, campo.posicion.lng]].concat(lote.contorno), { padding: [40, 40], maxZoom: 17 });
+          var destino = destinoActual();
+          if (destino) campo.mapa.fitBounds([[campo.posicion.lat, campo.posicion.lng]].concat(destino.puntos), { padding: [40, 40], maxZoom: 17 });
           actualizarBandaGps();
         } else {
           campo.centrarEnGps = true;
@@ -1352,6 +1354,42 @@
       if (!campo.dibujo) poligono.bindPopup(function () { return popupLote(l); }, { maxWidth: 260 });
       poligono.addTo(campo.capaLotes);
     });
+    // Puntos de referencia (casco, etc.)
+    datos.lugares.forEach(function (lugar) {
+      if (!lugar.punto) return;
+      var marca = L.marker(lugar.punto, {
+        icon: L.divIcon({ className: 'marca-lugar', html: icono('casa') + '<span>' + esc(lugar.nombre) + '</span>', iconSize: null, iconAnchor: [16, 16] }),
+        keyboard: false
+      });
+      if (!campo.dibujo) marca.bindPopup(function () { return popupLugar(lugar); }, { maxWidth: 240 });
+      marca.addTo(campo.capaLotes);
+    });
+  }
+
+  function buscarLugar(id) { return datos.lugares.find(function (x) { return x.id === id; }); }
+
+  function popupLugar(lugar) {
+    return '<div class="popup-lote"><b>' + esc(lugar.nombre) + '</b>' +
+      '<div class="popup-botones">' +
+      '<button type="button" class="btn-suave" data-accion="guiar" data-id="' + lugar.id + '">Guiarme</button>' +
+      '<a class="btn btn-texto" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=' +
+      lugar.punto[0].toFixed(6) + ',' + lugar.punto[1].toFixed(6) + '">Abrir en Google Maps</a></div></div>';
+  }
+
+  // Destino de "Guiarme": un lote dibujado o un punto de referencia.
+  function destinoActual() {
+    var id = campo.destinoId;
+    var lote = id && buscarLote(id);
+    if (lote && lote.contorno && lote.contorno.length >= 3) {
+      return { nombre: lote.nombre, centro: centroDe(lote.contorno), puntos: lote.contorno,
+        llegaste: function (p) { return dentroDe(p, lote.contorno); } };
+    }
+    var lugar = id && buscarLugar(id);
+    if (lugar && lugar.punto) {
+      return { nombre: lugar.nombre, centro: lugar.punto, puntos: [lugar.punto],
+        llegaste: function (p) { return distanciaMetros(p, lugar.punto) < 80; } };
+    }
+    return null;
   }
 
   function popupLote(l) {
@@ -1409,13 +1447,13 @@
     var punto = [p.lat, p.lng];
     var dibujados = lotesDibujados();
     var aqui = dibujados.find(function (l) { return dentroDe(punto, l.contorno); });
-    var destino = campo.destinoId && buscarLote(campo.destinoId);
+    var destino = destinoActual();
     var html;
 
     if (campo.lineaDestino) { campo.lineaDestino.remove(); campo.lineaDestino = null; }
-    if (destino && destino.contorno) {
-      var centro = centroDe(destino.contorno);
-      if (aqui && aqui.id === destino.id) {
+    if (destino) {
+      var centro = destino.centro;
+      if (destino.llegaste(punto)) {
         html = '<b>Llegaste a ' + esc(destino.nombre) + '</b>';
         campo.destinoId = null;
       } else {
@@ -1721,6 +1759,7 @@
       lotes: datos.lotes,
       monitoreos: datos.monitoreos,
       aplicaciones: datos.aplicaciones,
+      lugares: datos.lugares,
       umbrales: datos.umbrales,
       umbralesActualizado: datos.umbralesActualizado,
       borrados: datos.borrados
@@ -1875,7 +1914,8 @@
   function conectar(clave, reemplazo) {
     if (reemplazo) {
       COLECCIONES.forEach(function (col) { datos[col] = reemplazo[col] || []; });
-      datos.borrados = reemplazo.borrados || { lotes: {}, monitoreos: {}, aplicaciones: {} };
+      datos.borrados = reemplazo.borrados || {};
+      COLECCIONES.forEach(function (col) { datos.borrados[col] = datos.borrados[col] || {}; });
       if (reemplazo.umbrales) {
         datos.umbrales = reemplazo.umbrales;
         datos.umbralesActualizado = reemplazo.umbralesActualizado || 0;
