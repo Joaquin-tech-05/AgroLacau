@@ -4,7 +4,9 @@
 // Los datos se guardan en el teléfono (localStorage) y, si el teléfono está conectado al equipo,
 // se sincronizan con el servidor (/api/datos) para que todos vean lo mismo.
 (function () {
-  var CULTIVOS = ['Soja 1ra', 'Soja 2da', 'Maíz', 'Girasol', 'Trigo', 'Otro'];
+  var CULTIVOS = ['Soja 1ra', 'Soja 2da', 'Maíz 1ra', 'Maíz 2da', 'Girasol', 'Trigo', 'Otro'];
+  // Nombres de cultivo de versiones anteriores de la app.
+  var CULTIVOS_ANTERIORES = { 'Maíz': 'Maíz 1ra' };
 
   // Etapas del cultivo: cada plaga tiene un umbral distinto para cada una.
   var ETAPAS = [
@@ -23,7 +25,8 @@
   var UMBRALES_INICIALES = {
     'Soja 1ra': PLAGAS_SOJA,
     'Soja 2da': PLAGAS_SOJA,
-    'Maíz': [sinUmbral('Cogollero'), sinUmbral('Chinches')],
+    'Maíz 1ra': [sinUmbral('Cogollero'), sinUmbral('Chinches')],
+    'Maíz 2da': [sinUmbral('Cogollero'), sinUmbral('Chinches')],
     'Girasol': [sinUmbral('Orugas defoliadoras'), sinUmbral('Chinches')],
     'Trigo': [sinUmbral('Pulgones'), sinUmbral('Orugas')],
     'Otro': [sinUmbral('Chinches'), sinUmbral('Orugas')]
@@ -123,7 +126,7 @@
         lote('l2', 'Lote 03 – El Ombú', 'Soja 1ra', 110),
         lote('l3', 'Lote 02 – El Molino', 'Soja 1ra', 64),
         lote('l4', 'Lote 09 – La Tranquera', 'Soja 2da', 70),
-        lote('l5', 'Lote 12 – La Laguna', 'Maíz', 92),
+        lote('l5', 'Lote 12 – La Laguna', 'Maíz 1ra', 92),
         lote('l6', 'Lote 05 – Los Álamos', 'Girasol', 58)
       ],
       monitoreos: [],
@@ -168,7 +171,26 @@
     d.borrados = d.borrados || {};
     COLECCIONES.forEach(function (col) { d.borrados[col] = d.borrados[col] || {}; });
     d.umbralesActualizado = d.umbralesActualizado || 0;
+    migrarCultivos(d);
     return d;
+  }
+
+  // Pasa los cultivos con nombres viejos ("Maíz") a los actuales ("Maíz 1ra"), en lotes, monitoreos y umbrales.
+  function migrarCultivos(d) {
+    function nuevo(c) { return CULTIVOS_ANTERIORES[c] || c; }
+    d.lotes.forEach(function (l) {
+      Object.keys(l.cultivos || {}).forEach(function (c) { l.cultivos[c] = nuevo(l.cultivos[c]); });
+    });
+    d.monitoreos.forEach(function (m) { if (m.cultivo) m.cultivo = nuevo(m.cultivo); });
+    Object.keys(CULTIVOS_ANTERIORES).forEach(function (viejo) {
+      var lista = d.umbrales && d.umbrales[viejo];
+      if (!lista) return;
+      // El cultivo nuevo y los que se separaron de él (Maíz 1ra y 2da) arrancan con los umbrales del viejo.
+      CULTIVOS.filter(function (c) { return c.indexOf(viejo + ' ') === 0; }).forEach(function (c) {
+        if (!d.umbrales[c]) d.umbrales[c] = JSON.parse(JSON.stringify(lista));
+      });
+      delete d.umbrales[viejo];
+    });
   }
 
   var datos = cargar();
@@ -1161,9 +1183,10 @@
   var COLOR_CULTIVO = {
     'Soja 1ra': '#2a78d6',
     'Soja 2da': '#1baf7a',
-    'Maíz': '#eb6834',
+    'Maíz 1ra': '#eb6834',
+    'Maíz 2da': '#e87ba4',
     'Girasol': '#eda100',
-    'Trigo': '#e87ba4',
+    'Trigo': '#008300',
     'Otro': '#8a8f87'
   };
   var CLAVE_COLOR_MAPA = 'agrolacau-color-mapa';
@@ -1179,7 +1202,7 @@
     var html;
     if (modoColorMapa() === 'cultivo') {
       var presentes = CULTIVOS.filter(function (c) { return lotesDibujados().some(function (l) { return cultivoEn(l) === c; }); });
-      html = (presentes.length ? presentes : ['Soja 1ra', 'Soja 2da', 'Maíz']).map(function (c) {
+      html = (presentes.length ? presentes : ['Soja 1ra', 'Soja 2da', 'Maíz 1ra']).map(function (c) {
         return '<span><i class="punto" style="background:' + COLOR_CULTIVO[c] + '"></i>' + c + '</span>';
       }).join('') + '<span><i class="punto"></i>Sin cultivo</span>';
     } else {
@@ -1822,6 +1845,7 @@
   function aplicarDelServidor(remoto) {
     var antes = JSON.stringify(datosCompartidos());
     Object.assign(datos, window.combinarDatos(datosCompartidos(), remoto));
+    migrarCultivos(datos);
     guardarLocal();
     return JSON.stringify(datosCompartidos()) !== antes;
   }
