@@ -73,6 +73,7 @@
     persona: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
     frasco: '<path d="M9 3h6"/><path d="M10 3v6L4 19a1.5 1.5 0 0 0 1.3 2h13.4a1.5 1.5 0 0 0 1.3-2L14 9V3"/><path d="M7 15h10"/>',
     alerta: '<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
+    microfono: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>',
     mensaje: '<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>',
     planilla: '<rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/>',
     mapa: '<path d="M9 3 3 5.5V21l6-2.5 6 2.5 6-2.5V3l-6 2.5Z"/><path d="M9 3v15.5M15 5.5V21"/>',
@@ -581,7 +582,8 @@
       '<div class="campo"><label for="a-fecha">Fecha</label><input id="a-fecha" name="fecha" type="date" value="' + a.fecha + '"/></div>' +
       '</div>' +
       '<div class="campo"><label for="a-dosis">Dosis</label><input id="a-dosis" name="dosis" placeholder="Ej: 2 l/ha" value="' + esc(a.dosis) + '"/></div>' +
-      '<div class="campo"><label for="a-notas">Notas</label><input id="a-notas" name="notas" placeholder="Opcional" value="' + esc(a.notas) + '"/></div>' +
+      '<div class="campo"><label for="a-notas">Notas</label><textarea id="a-notas" name="notas" rows="2" placeholder="Opcional">' + esc(a.notas) + '</textarea>' +
+      botonDictado('a-notas') + '</div>' +
       '<button class="btn-principal" type="submit">Guardar producto</button>' +
       '</form>' +
       (editando ? '<div class="fila-botones"><button type="button" class="btn-peligro" data-accion="borrar-aplicacion" data-id="' + a.id + '">' + icono('borrar') + 'Borrar producto</button></div>' : '');
@@ -699,7 +701,8 @@
       '<select data-accion="agregar-maleza" aria-label="Agregar maleza"><option value="">+ Agregar maleza…</option>' +
       MALEZAS.map(function (n) { return '<option>' + n + '</option>'; }).join('') + '</select></div>' +
 
-      '<h2>Notas</h2><div class="tarjeta"><textarea rows="3" data-campo="notas" placeholder="Observaciones (opcional)">' + esc(b.notas) + '</textarea></div>' +
+      '<h2>Notas</h2><div class="tarjeta"><textarea id="m-notas" rows="3" data-campo="notas" placeholder="Observaciones (opcional)">' + esc(b.notas) + '</textarea>' +
+      botonDictado('m-notas') + '</div>' +
 
       '<div class="barra-guardar"><div><button type="button" class="btn-principal" data-accion="guardar-monitoreo">' +
       (b.editandoId ? 'Guardar cambios' : 'Guardar monitoreo') + '</button></div></div>';
@@ -1991,6 +1994,84 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden) sincronizar(); });
   setInterval(function () { if (!document.hidden) sincronizar(); }, 30000);
 
+  // ---------- Dictado de notas (voz a texto) ----------
+
+  // Usa el reconocimiento de voz del navegador (Chrome en Android, Safari en iPhone). Casi siempre necesita señal.
+  var Reconocimiento = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var dictado = { rec: null, campo: null, boton: null };
+
+  function botonDictado(idCampo) {
+    return '<div class="dictado"><button type="button" class="btn-suave btn-dictar" data-accion="dictar" data-campo-id="' + idCampo + '">' +
+      icono('microfono') + '<span>Dictar</span></button><span class="dictado-estado" id="estado-' + idCampo + '"></span></div>';
+  }
+
+  function avisoDictado(texto, error) {
+    var caja = dictado.campo && document.getElementById('estado-' + dictado.campo.id);
+    if (!caja) return;
+    caja.textContent = texto;
+    caja.classList.toggle('error', !!error);
+  }
+
+  function detenerDictado() {
+    if (dictado.rec) { try { dictado.rec.stop(); } catch (e) { /* ya estaba detenido */ } }
+  }
+
+  function alternarDictado(boton) {
+    if (dictado.rec) return detenerDictado();
+    var campo = document.getElementById(boton.dataset.campoId);
+    dictado.campo = campo;
+    if (!Reconocimiento) return avisoDictado('Este navegador no permite dictar. Usá el micrófono del teclado del celular.', true);
+    if (!navigator.onLine) return avisoDictado('Sin señal: usá el micrófono del teclado del celular.', true);
+
+    var base = campo.value.trim() ? campo.value.replace(/\s*$/, ' ') : '';
+    var rec = new Reconocimiento();
+    rec.lang = 'es-AR';
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.onresult = function (e) {
+      var texto = '';
+      for (var i = 0; i < e.results.length; i++) texto += e.results[i][0].transcript;
+      texto = texto.trim();
+      if (!base && texto) texto = texto.charAt(0).toUpperCase() + texto.slice(1);
+      campo.value = base + texto;
+      // Avisa al formulario (el monitoreo guarda las notas en el borrador al escribir).
+      campo.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    rec.onerror = function (e) {
+      var mensajes = {
+        'not-allowed': 'Permití el uso del micrófono para esta página en la configuración del navegador.',
+        'service-not-allowed': 'Este celular no permite dictar desde la app. Usá el micrófono del teclado.',
+        'no-speech': 'No se escuchó nada. Probá de nuevo.',
+        'network': 'Sin conexión: usá el micrófono del teclado del celular.',
+        'audio-capture': 'No se encontró el micrófono.'
+      };
+      avisoDictado(mensajes[e.error] || 'No se pudo dictar (' + e.error + ').', true);
+    };
+    rec.onend = function () {
+      dictado.rec = null;
+      if (dictado.boton) {
+        dictado.boton.classList.remove('grabando');
+        dictado.boton.querySelector('span').textContent = 'Dictar';
+      }
+      var caja = document.getElementById('estado-' + campo.id);
+      if (caja && !caja.classList.contains('error')) caja.textContent = '';
+    };
+    dictado.rec = rec;
+    dictado.boton = boton;
+    boton.classList.add('grabando');
+    boton.querySelector('span').textContent = 'Detener';
+    avisoDictado('Escuchando… hablá normalmente. Tocá "Detener" al terminar.');
+    try { rec.start(); } catch (e) { dictado.rec = null; avisoDictado('No se pudo empezar a dictar.', true); }
+  }
+
+  // Los botones de dictado se escuchan en toda la página (también dentro de formularios).
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-accion="dictar"]');
+    if (!el) return;
+    e.preventDefault();
+    alternarDictado(el);
+  });
+
   // ---------- Campaña (encabezado) ----------
 
   function pintarCampanias() {
@@ -2015,6 +2096,7 @@
     window.scrollTo(0, 0);
     pintarCampanias();
     salirDeCampo();
+    detenerDictado();
 
     if (partes[0] !== 'equipo') datosDelEquipo = null;
     if (partes[0] === 'equipo') return vistaEquipo();

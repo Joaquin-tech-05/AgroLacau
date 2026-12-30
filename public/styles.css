@@ -282,3 +282,10 @@ button:disabled { opacity: 0.6; cursor: default; }
 /* Semáforo de recorrida */
 .hace { font-size: 13px; font-weight: 600; color: var(--texto-suave); }
 .chip:not(.rojo):not(.amarillo):not(.verde) { background: var(--oliva-claro); color: var(--texto-suave); }
+
+/* Dictado de notas */
+.dictado { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.btn-dictar { padding: 9px 14px; }
+.btn-dictar.grabando { background: var(--rojo); color: var(--blanco); animation: latido 1.2s ease-in-out infinite; }
+.dictado-estado { font-size: 13px; color: var(--texto-suave); }
+.dictado-estado.error { color: var(--rojo); font-weight: 600; }
