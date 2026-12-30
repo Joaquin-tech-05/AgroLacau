@@ -400,8 +400,7 @@
       '<div class="dato' + (paraRecorrer.length ? ' alerta' : '') + '"><span>Para recorrer</span><b>' + paraRecorrer.length + '</b><small>más de ' + DIAS_AMARILLO + ' días o nunca</small></div>' +
       '<div class="dato"><span>Productos</span><b>' + aplicaciones.length + '</b><small>aplicados</small></div>' +
       '</div>' +
-      '<div class="fila-botones dos"><a class="btn btn-secundario" href="#/lote/nuevo">' + icono('mas') + 'Agregar lote</a>' +
-      '<a class="btn btn-suave" href="#/plagas">' + icono('ajustes') + 'Plagas</a></div>' +
+      '<div class="fila-botones dos"><a class="btn btn-secundario" href="#/lote/nuevo">' + icono('mas') + 'Agregar lote</a></div>' +
       '<a class="btn btn-suave ancho boton-campo" href="#/campo/mapa">' + icono('mapa') + 'Mapa y gráficos</a>';
 
     CULTIVOS.forEach(function (cultivo) {
