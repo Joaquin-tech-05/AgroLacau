@@ -8,7 +8,7 @@ App simple para anotar monitoreos de lotes.
 - **Monitoreos** por lote: quién monitoreó, paneo de **1 metro** o de **½ metro**, conteo de plagas por paneo
   y resultado automático en **individuos por metro lineal**
   (total contado ÷ (cantidad de paneos × largo del paño)). Se pueden editar después de guardados.
-- **Umbrales de daño** por cultivo, plaga y etapa del cultivo (vegetativo / reproductivo), editables.
+- **Semáforo de recorrida**: verde si el lote se recorrió en los últimos 7 días, amarillo de 8 a 14, rojo más de 14, gris sin recorrer.
   La etapa se elige en cada monitoreo (o se detecta sola al escribir "V6", "R5"…). Semáforo: rojo desde el umbral,
   amarillo desde la mitad, verde por debajo. Los lotes que superan el umbral aparecen arriba de todo.
 - **Productos aplicados** por lote: producto, tipo, fecha, dosis y notas (editables).

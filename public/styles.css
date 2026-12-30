@@ -278,3 +278,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .color-mapa > span { font-size: 13px; font-weight: 700; color: var(--texto-suave); padding: 0 6px 0 8px; white-space: nowrap; }
 .leaflet-tooltip.etiqueta-lote small { display: block; font-weight: 600; font-size: 10px; opacity: 0.85; text-align: center; }
 .mapa-lejos .leaflet-tooltip.etiqueta-lote, .mapa-lejos .marca-lugar span { display: none; }
+
+/* Semáforo de recorrida */
+.hace { font-size: 13px; font-weight: 600; color: var(--texto-suave); }
+.chip:not(.rojo):not(.amarillo):not(.verde) { background: var(--oliva-claro); color: var(--texto-suave); }

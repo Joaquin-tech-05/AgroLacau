@@ -1,6 +1,6 @@
 // AgroLacau – app simple de monitoreo.
 // Pantallas: Lotes (agrupados por cultivo) → Lote → Monitoreo (paneos de 1 m o ½ m) y productos aplicados;
-// Umbrales de daño por cultivo y etapa. Todo se organiza por campaña (2025/26, 2026/27…).
+// Plagas por cultivo; semáforo de cuándo se recorrió cada lote. Todo se organiza por campaña (2025/26, 2026/27…).
 // Los datos se guardan en el teléfono (localStorage) y, si el teléfono está conectado al equipo,
 // se sincronizan con el servidor (/api/datos) para que todos vean lo mismo.
 (function () {
@@ -8,14 +8,14 @@
   // Nombres de cultivo de versiones anteriores de la app.
   var CULTIVOS_ANTERIORES = { 'Maíz': 'Maíz 1ra' };
 
-  // Etapas del cultivo: cada plaga tiene un umbral distinto para cada una.
+  // Etapas del cultivo (se anotan en cada monitoreo).
   var ETAPAS = [
     { id: 'vegetativo', nombre: 'Vegetativo', corto: 'Veg.', ejemplo: 'V1, V6…' },
     { id: 'reproductivo', nombre: 'Reproductivo', corto: 'Repr.', ejemplo: 'R1, R5…' }
   ];
 
-  // Plagas que se cuentan en cada cultivo y su umbral de daño en ind/m lineal por etapa
-  // (null = sin umbral). Valores orientativos: se ajustan desde la pantalla "Umbrales de daño".
+  // Plagas que se cuentan en cada cultivo (pantalla "Plagas por cultivo").
+  // Los datos se guardan como "umbrales" porque antes también tenían un umbral de daño por etapa; ya no se usa.
   function sinUmbral(plaga) { return { plaga: plaga, umbral: { vegetativo: null, reproductivo: null } }; }
   var PLAGAS_SOJA = [
     { plaga: 'Chinches', umbral: { vegetativo: null, reproductivo: 1 } },
@@ -36,12 +36,14 @@
   var NIVELES = ['Baja', 'Media', 'Alta'];
   var TIPOS_PRODUCTO = ['Herbicida', 'Insecticida', 'Fungicida', 'Fertilizante', 'Coadyuvante', 'Otro'];
 
+  // Semáforo de recorrida: verde hasta DIAS_VERDE días desde el último monitoreo, amarillo hasta DIAS_AMARILLO, rojo después.
+  var DIAS_VERDE = 7;
+  var DIAS_AMARILLO = 14;
   var ESTADOS = {
-    rojo: 'Supera umbral',
-    amarillo: 'Cerca del umbral',
-    verde: 'Bajo umbral'
+    verde: 'Hasta ' + DIAS_VERDE + ' días',
+    amarillo: (DIAS_VERDE + 1) + ' a ' + DIAS_AMARILLO + ' días',
+    rojo: 'Más de ' + DIAS_AMARILLO + ' días'
   };
-  var EMOJI_ESTADO = { rojo: '🔴', amarillo: '🟡', verde: '🟢' };
 
   // Días hacia atrás de productos aplicados que se incluyen al compartir un monitoreo.
   var DIAS_PRODUCTOS_RECIENTES = 30;
@@ -263,11 +265,6 @@
 
   function plagasDe(cultivo) { return datos.umbrales[cultivo] || (datos.umbrales[cultivo] = []); }
 
-  function umbralDe(cultivo, plaga, etapa) {
-    var u = plagasDe(cultivo).find(function (x) { return x.plaga === plaga; });
-    var valor = u && etapa && u.umbral[etapa];
-    return valor > 0 ? valor : null;
-  }
 
   function nombreEtapa(id) {
     var e = ETAPAS.find(function (x) { return x.id === id; });
@@ -293,31 +290,31 @@
     return metros ? total / metros : 0;
   }
 
-  // Semáforo: rojo desde el umbral, amarillo desde la mitad del umbral, verde por debajo.
-  function estadoDe(valor, umbral) {
-    if (!umbral) return null;
-    if (valor >= umbral) return 'rojo';
-    if (valor >= umbral / 2) return 'amarillo';
-    return 'verde';
-  }
-
-  // Resultado de cada plaga de un monitoreo con su umbral y estado.
+  // Resultado de cada plaga de un monitoreo, en ind/m lineal.
   function resultados(m) {
-    var etapa = etapaDe(m);
-    return m.plagas.map(function (p) {
-      var valor = porMetro(p, m);
-      var umbral = umbralDe(m.cultivo, p.nombre, etapa);
-      return { nombre: p.nombre, valor: valor, umbral: umbral, etapa: etapa, estado: estadoDe(valor, umbral) };
-    });
+    return m.plagas.map(function (p) { return { nombre: p.nombre, valor: porMetro(p, m) }; });
   }
 
-  var GRAVEDAD = { rojo: 3, amarillo: 2, verde: 1 };
-
-  function peorEstado(m) {
-    return resultados(m).reduce(function (peor, r) {
-      return (GRAVEDAD[r.estado] || 0) > (GRAVEDAD[peor] || 0) ? r.estado : peor;
-    }, null);
+  function diasDesde(iso) {
+    var d = new Date(iso + 'T12:00:00');
+    var h = new Date(hoy() + 'T12:00:00');
+    return Math.max(0, Math.round((h - d) / 864e5));
   }
+
+  // Última recorrida del lote en la campaña: fecha, días, quién y color del semáforo (null si no se recorrió).
+  function recorridaDe(lote) {
+    var ultimo = cultivoEn(lote) && monitoreosDe(lote.id)[0];
+    if (!ultimo) return null;
+    var dias = diasDesde(ultimo.fecha);
+    return {
+      fecha: ultimo.fecha,
+      dias: dias,
+      monitoreador: ultimo.monitoreador,
+      estado: dias <= DIAS_VERDE ? 'verde' : dias <= DIAS_AMARILLO ? 'amarillo' : 'rojo'
+    };
+  }
+
+  function textoHace(dias) { return dias === 0 ? 'hoy' : dias === 1 ? 'ayer' : 'hace ' + dias + ' días'; }
 
   function cantidadPaneos(m) { return m.plagas.length ? m.plagas[0].conteos.length : 0; }
 
@@ -355,27 +352,26 @@
     return m.estadio ? 'Estado ' + m.estadio : '';
   }
 
-  function chipEstado(estado) {
-    return estado ? '<span class="chip ' + estado + '">' + ESTADOS[estado] + '</span>' : '';
+  // Etiqueta de la recorrida: "Hoy", "Hace 3 días" o "Sin recorrer", con el color del semáforo.
+  function chipRecorrida(r) {
+    if (!r) return '<span class="chip">Sin recorrer</span>';
+    var t = textoHace(r.dias);
+    return '<span class="chip ' + r.estado + '">' + t.charAt(0).toUpperCase() + t.slice(1) + '</span>';
   }
 
-  // Fila del cuadro de resultados: plaga, valor, umbral y semáforo.
+  // Fila del cuadro de resultados: plaga y valor.
   function filaResultado(r) {
-    return '<div class="resultado-fila"><span><i class="punto ' + (r.estado || '') + '"></i>' + esc(r.nombre) +
-      '<small>' + (!r.etapa ? 'Elegí la etapa para comparar con el umbral'
-        : r.umbral ? 'Umbral ' + nombreEtapa(r.etapa).toLowerCase() + ': ' + num(r.umbral) + ' ind/m'
-        : 'Sin umbral para ' + nombreEtapa(r.etapa).toLowerCase()) + '</small></span>' +
-      '<b>' + num(r.valor) + ' ind/m</b></div>';
+    return '<div class="resultado-fila"><span>' + esc(r.nombre) + '</span><b>' + num(r.valor) + ' ind/m</b></div>';
   }
 
   function itemLote(l) {
     var ultimo = monitoreosDe(l.id)[0];
-    var estado = ultimo && peorEstado(ultimo);
+    var recorrida = recorridaDe(l);
     var variedad = variedadEn(l);
     var detalle = l.ha + ' ha · ' + (variedad ? variedad + ' · ' : '') + (ultimo ? fecha(ultimo.fecha) + ' – ' + resumenPlagas(ultimo) : 'Sin monitoreos');
-    return '<a class="item ' + (estado ? 'borde-' + estado : '') + '" href="#/lote/' + l.id + '">' +
+    return '<a class="item ' + (recorrida ? 'borde-' + recorrida.estado : '') + '" href="#/lote/' + l.id + '">' +
       '<span class="item-icono">' + icono('brote') + '</span>' +
-      '<div class="item-cuerpo"><div class="item-titulo">' + esc(l.nombre) + ' ' + chipEstado(estado) + '</div>' +
+      '<div class="item-cuerpo"><div class="item-titulo">' + esc(l.nombre) + ' ' + chipRecorrida(recorrida) + '</div>' +
       '<div class="item-detalle">' + esc(detalle) + '</div></div>' + icono('flecha') + '</a>';
   }
 
@@ -389,27 +385,23 @@
     var hectareas = conCultivo.reduce(function (s, l) { return s + (Number(l.ha) || 0); }, 0);
     var monitoreos = datos.monitoreos.filter(function (m) { return m.campania === datos.campania; });
     var aplicaciones = datos.aplicaciones.filter(function (a) { return a.campania === datos.campania; });
-    var enAlerta = conCultivo.filter(function (l) {
-      var ultimo = monitoreosDe(l.id)[0];
-      return ultimo && peorEstado(ultimo) === 'rojo';
-    }).sort(porNombre);
+    // Para recorrer: sin monitoreos en la campaña o con el último hace más de DIAS_AMARILLO días.
+    var paraRecorrer = conCultivo.filter(function (l) {
+      var r = recorridaDe(l);
+      return !r || r.estado === 'rojo';
+    });
 
     var html = '<h1>Lotes</h1><p class="sub">Campaña ' + esc(datos.campania) + ' · ordenados por cultivo</p>' +
       bloqueEstadoSync() +
       '<div class="resumen">' +
       '<div class="dato"><span>Lotes</span><b>' + conCultivo.length + '</b><small>' + num(hectareas) + ' ha</small></div>' +
       '<div class="dato"><span>Monitoreos</span><b>' + monitoreos.length + '</b><small>en la campaña</small></div>' +
-      '<div class="dato' + (enAlerta.length ? ' alerta' : '') + '"><span>Superan umbral</span><b>' + enAlerta.length + '</b><small>lotes</small></div>' +
+      '<div class="dato' + (paraRecorrer.length ? ' alerta' : '') + '"><span>Para recorrer</span><b>' + paraRecorrer.length + '</b><small>más de ' + DIAS_AMARILLO + ' días o nunca</small></div>' +
       '<div class="dato"><span>Productos</span><b>' + aplicaciones.length + '</b><small>aplicados</small></div>' +
       '</div>' +
       '<div class="fila-botones dos"><a class="btn btn-secundario" href="#/lote/nuevo">' + icono('mas') + 'Agregar lote</a>' +
-      '<a class="btn btn-suave" href="#/umbrales">' + icono('ajustes') + 'Umbrales</a></div>' +
+      '<a class="btn btn-suave" href="#/plagas">' + icono('ajustes') + 'Plagas</a></div>' +
       '<a class="btn btn-suave ancho boton-campo" href="#/campo/mapa">' + icono('mapa') + 'Mapa y gráficos</a>';
-
-    if (enAlerta.length) {
-      html += '<h2 class="titulo-alerta">' + icono('alerta') + 'Superan el umbral <span class="contador rojo">' + enAlerta.length + '</span></h2>' +
-        '<div class="lista">' + enAlerta.map(itemLote).join('') + '</div>';
-    }
 
     CULTIVOS.forEach(function (cultivo) {
       var lotes = conCultivo.filter(function (l) { return cultivoEn(l) === cultivo; }).sort(porNombre);
@@ -438,36 +430,23 @@
     app.innerHTML = html;
   }
 
-  // ---------- Pantalla: Umbrales de daño ----------
+  // ---------- Pantalla: Plagas por cultivo ----------
 
-  function vistaUmbrales() {
-    var html = '<a class="volver" href="#/">' + icono('volver') + 'Lotes</a><h1>Umbrales de daño</h1>' +
-      '<p class="sub">En individuos por metro lineal, para cada etapa del cultivo: Veg. = vegetativo, Repr. = reproductivo. ' +
-      'Dejá vacío si no querés alerta. Las plagas de cada cultivo son las que aparecen al hacer un monitoreo.</p>' +
-      '<div class="tarjeta leyenda">' +
-      '<span><i class="punto rojo"></i>Supera umbral: igual o más que el umbral</span>' +
-      '<span><i class="punto amarillo"></i>Cerca: desde la mitad del umbral</span>' +
-      '<span><i class="punto verde"></i>Bajo umbral</span></div>';
+  function vistaPlagas() {
+    var html = '<a class="volver" href="#/">' + icono('volver') + 'Lotes</a><h1>Plagas por cultivo</h1>' +
+      '<p class="sub">Son las plagas que aparecen para contar en cada monitoreo. En el monitoreo también se puede sumar otra.</p>';
 
     CULTIVOS.forEach(function (cultivo) {
       html += '<h2>' + esc(cultivo) + '</h2><div class="tarjeta">' +
-        '<div class="plaga-fila umbral-cabecera"><span>Plaga</span><div class="umbral-campo">' +
-        ETAPAS.map(function (e) { return '<span title="' + e.nombre + '">' + e.corto + '</span>'; }).join('') + '<i></i></div></div>' +
         plagasDe(cultivo).map(function (u, i) {
-          return '<div class="plaga-fila"><span>' + esc(u.plaga) + '</span><div class="umbral-campo">' +
-            ETAPAS.map(function (e) {
-              var v = u.umbral[e.id];
-              return '<input type="number" inputmode="decimal" min="0" step="any" placeholder="—" data-umbral-cultivo="' + esc(cultivo) +
-                '" data-umbral-indice="' + i + '" data-umbral-etapa="' + e.id + '" value="' + (v == null ? '' : v) +
-                '" aria-label="Umbral ' + esc(u.plaga) + ' en ' + esc(cultivo) + ', ' + e.nombre.toLowerCase() + '"/>';
-            }).join('') +
+          return '<div class="plaga-fila"><span>' + esc(u.plaga) + '</span>' +
             '<button type="button" class="btn-peligro" data-accion="quitar-plaga-umbral" data-cultivo="' + esc(cultivo) +
-            '" data-indice="' + i + '" aria-label="Quitar ' + esc(u.plaga) + '">' + icono('borrar') + '</button></div></div>';
+            '" data-indice="' + i + '" aria-label="Quitar ' + esc(u.plaga) + '">' + icono('borrar') + '</button></div>';
         }).join('') +
         '<button type="button" class="btn-texto" data-accion="agregar-plaga-umbral" data-cultivo="' + esc(cultivo) + '">' + icono('mas') + 'Agregar plaga</button></div>';
     });
 
-    html += '<div class="fila-botones"><button type="button" class="btn-texto" data-accion="restablecer-umbrales">Volver a los valores iniciales</button></div>';
+    html += '<div class="fila-botones"><button type="button" class="btn-texto" data-accion="restablecer-umbrales">Volver a las plagas iniciales</button></div>';
     app.innerHTML = html;
   }
 
@@ -547,9 +526,8 @@
     html += '<h2>Monitoreos <span class="contador">' + monitoreos.length + '</span></h2>';
     if (monitoreos.length) {
       html += '<div class="lista">' + monitoreos.map(function (m) {
-        var estado = peorEstado(m);
-        return '<a class="item ' + (estado ? 'borde-' + estado : '') + '" href="#/monitoreo/' + m.id + '">' +
-          '<div class="item-cuerpo"><div class="item-titulo">' + fecha(m.fecha) + ' ' + chipEstado(estado) + '</div>' +
+        return '<a class="item" href="#/monitoreo/' + m.id + '">' +
+          '<div class="item-cuerpo"><div class="item-titulo">' + fecha(m.fecha) + ' <span class="hace">' + textoHace(diasDesde(m.fecha)) + '</span></div>' +
           '<div class="item-detalle">' + esc(resumenPlagas(m)) + '</div>' +
           '<div class="item-detalle">' + esc([etapaTexto(m), 'Paneo de ' + nombreLargo(m.largo), paneos(cantidadPaneos(m)), m.monitoreador].filter(Boolean).join(' · ')) + '</div>' +
           '</div>' + icono('flecha') + '</a>';
@@ -819,8 +797,7 @@
 
     lineas.push('', '*Plagas (ind/m lineal)*');
     resultados(m).forEach(function (r) {
-      lineas.push((EMOJI_ESTADO[r.estado] || '⚪') + ' ' + r.nombre + ': ' + num(r.valor) +
-        (r.umbral ? ' (umbral ' + num(r.umbral) + ')' : ''));
+      lineas.push('• ' + r.nombre + ': ' + num(r.valor));
     });
 
     if (m.malezas.length) {
@@ -848,14 +825,13 @@
   // ---------- Exportar ----------
 
   function exportarMonitoreos() {
-    var filas = [['Campaña', 'Lote', 'Cultivo', 'Variedad', 'Fecha', 'Monitoreó', 'Estado del cultivo', 'Etapa', 'Tipo de paneo', 'Paneos', 'Plaga', 'Conteos', 'Ind/m', 'Umbral', 'Semáforo', 'Malezas', 'Notas']];
+    var filas = [['Campaña', 'Lote', 'Cultivo', 'Variedad', 'Fecha', 'Monitoreó', 'Estado del cultivo', 'Etapa', 'Tipo de paneo', 'Paneos', 'Plaga', 'Conteos', 'Ind/m', 'Malezas', 'Notas']];
     datos.monitoreos.slice().sort(function (a, b) { return a.fecha.localeCompare(b.fecha); }).forEach(function (m) {
       var lote = buscarLote(m.loteId) || { nombre: '' };
       var malezas = m.malezas.map(function (mz) { return mz.nombre + ' (' + mz.nivel + ')'; }).join(', ');
       resultados(m).forEach(function (r, i) {
         filas.push([m.campania, lote.nombre, m.cultivo, m.variedad || '', fecha(m.fecha), m.monitoreador || '', m.estadio, nombreEtapa(etapaDe(m)),
-          nombreLargo(m.largo), cantidadPaneos(m), r.nombre, m.plagas[i].conteos.join(' '), num(r.valor),
-          r.umbral ? num(r.umbral) : '', r.estado ? ESTADOS[r.estado] : '', malezas, m.notas]);
+          nombreLargo(m.largo), cantidadPaneos(m), r.nombre, m.plagas[i].conteos.join(' '), num(r.valor), malezas, m.notas]);
       });
     });
     descargarCsv(filas, 'monitoreos');
@@ -936,7 +912,7 @@
       plagasDe(el.dataset.cultivo).push(sinUmbral(plaga));
       tocarUmbrales();
       guardar();
-      vistaUmbrales();
+      vistaPlagas();
       return;
     }
 
@@ -947,16 +923,16 @@
       lista.splice(Number(el.dataset.indice), 1);
       tocarUmbrales();
       guardar();
-      vistaUmbrales();
+      vistaPlagas();
       return;
     }
 
     if (accion === 'restablecer-umbrales') {
-      if (!confirm('¿Volver todos los umbrales y plagas a los valores iniciales?')) return;
+      if (!confirm('¿Volver las plagas de todos los cultivos a las iniciales?')) return;
       datos.umbrales = umbralesIniciales();
       tocarUmbrales();
       guardar();
-      vistaUmbrales();
+      vistaPlagas();
       return;
     }
 
@@ -1085,11 +1061,6 @@
         el.classList.toggle('activo', !campo.seriesOcultas[el.dataset.valor]);
         actualizarSeries();
         return true;
-      case 'umbrales-grafico':
-        campo.umbralesVisibles = !campo.umbralesVisibles;
-        el.classList.toggle('activo', campo.umbralesVisibles);
-        actualizarSeries();
-        return true;
     }
     return false;
   }
@@ -1097,7 +1068,7 @@
   function actualizarSeries() {
     if (!campo.grafico) return;
     campo.grafico.data.datasets.forEach(function (ds) {
-      ds.hidden = !!campo.seriesOcultas[ds.plaga] || (ds.esUmbral && !campo.umbralesVisibles);
+      ds.hidden = !!campo.seriesOcultas[ds.plaga];
     });
     campo.grafico.update();
   }
@@ -1110,13 +1081,6 @@
 
   app.addEventListener('input', function (e) {
     var el = e.target;
-    if (el.dataset.umbralCultivo) {
-      var valor = parseFloat(el.value.replace(',', '.'));
-      plagasDe(el.dataset.umbralCultivo)[el.dataset.umbralIndice].umbral[el.dataset.umbralEtapa] = valor > 0 ? valor : null;
-      tocarUmbrales();
-      guardar();
-      return;
-    }
     if (!borrador) return;
     if (el.dataset.campo) {
       borrador[el.dataset.campo] = el.value;
@@ -1206,8 +1170,9 @@
         return '<span><i class="punto" style="background:' + COLOR_CULTIVO[c] + '"></i>' + c + '</span>';
       }).join('') + '<span><i class="punto"></i>Sin cultivo</span>';
     } else {
-      html = '<span><i class="punto rojo"></i>Supera umbral</span><span><i class="punto amarillo"></i>Cerca</span>' +
-        '<span><i class="punto verde"></i>Bajo umbral</span><span><i class="punto"></i>Sin monitoreos</span>';
+      html = '<span><i class="punto verde"></i>Recorrido ' + ESTADOS.verde.toLowerCase() + '</span>' +
+        '<span><i class="punto amarillo"></i>' + ESTADOS.amarillo + '</span>' +
+        '<span><i class="punto rojo"></i>' + ESTADOS.rojo + '</span><span><i class="punto"></i>Sin recorrer</span>';
     }
     return html + (datos.lugares.length ? '<span><i class="punto lugar"></i>Casco</span>' : '');
   }
@@ -1228,8 +1193,7 @@
     vistaGrafico: 'plagas',
     loteGrafico: null,
     seriesOcultas: {},
-    umbralesVisibles: true,
-    resumen: 'estado'
+    resumen: 'recorrida'
   };
 
   function salirDeCampo() {
@@ -1313,8 +1277,14 @@
   function lotesDibujados() { return datos.lotes.filter(function (l) { return l.contorno && l.contorno.length >= 3; }); }
 
   function estadoLote(l) {
-    var ultimo = cultivoEn(l) && monitoreosDe(l.id)[0];
-    return ultimo ? peorEstado(ultimo) : null;
+    var r = recorridaDe(l);
+    return r ? r.estado : null;
+  }
+
+  // Línea de la etiqueta del mapa con la última recorrida: "27/12 · hace 3 días" o "Sin recorrer".
+  function textoRecorridaCorto(l) {
+    var r = recorridaDe(l);
+    return r ? fecha(r.fecha).slice(0, 5) + ' · ' + textoHace(r.dias) : 'Sin recorrer';
   }
 
   // ----- Mapa -----
@@ -1423,8 +1393,9 @@
         fillColor: relleno,
         fillOpacity: conColor ? 0.5 : 0.3
       });
-      // Al pintar por cultivo, la etiqueta también lo dice (no depende solo del color).
-      poligono.bindTooltip(esc(l.nombre) + (porCultivo && cultivo ? '<small>' + esc(cultivo) + '</small>' : ''),
+      // La etiqueta dice el cultivo (al pintar por cultivo) y cuándo se recorrió por última vez.
+      poligono.bindTooltip(esc(l.nombre) + (porCultivo && cultivo ? '<small>' + esc(cultivo) + '</small>' : '') +
+        (cultivo ? '<small>' + esc(textoRecorridaCorto(l)) + '</small>' : ''),
         { permanent: true, direction: 'center', className: 'etiqueta-lote' });
       if (!campo.dibujo) poligono.bindPopup(function () { return popupLote(l); }, { maxWidth: 260 });
       poligono.addTo(campo.capaLotes);
@@ -1469,11 +1440,12 @@
 
   function popupLote(l) {
     var cultivo = cultivoEn(l);
-    var ultimo = cultivo && monitoreosDe(l.id)[0];
+    var recorrida = recorridaDe(l);
     var centro = centroDe(l.contorno);
     return '<div class="popup-lote"><b>' + esc(l.nombre) + '</b>' +
       '<div>' + (cultivo ? esc(cultivoConVariedad(cultivo, variedadEn(l))) + ' · ' : '') + num(hectareas(l.contorno)) + ' ha</div>' +
-      '<div>' + (ultimo ? 'Último monitoreo: ' + fecha(ultimo.fecha) + ' ' + chipEstado(peorEstado(ultimo)) : 'Sin monitoreos en la campaña') + '</div>' +
+      '<div>' + (recorrida ? 'Última recorrida: ' + fecha(recorrida.fecha) + ' ' + chipRecorrida(recorrida) +
+        (recorrida.monitoreador ? ' · ' + esc(recorrida.monitoreador) : '') : 'Sin recorrer en la campaña') + '</div>' +
       '<div class="popup-botones">' +
       '<a class="btn btn-secundario" href="#/lote/' + l.id + '">Ver lote</a>' +
       '<button type="button" class="btn-suave" data-accion="guiar" data-id="' + l.id + '">Guiarme</button>' +
@@ -1537,8 +1509,10 @@
           ' <button type="button" class="btn-texto" data-accion="dejar-de-guiar">Terminar</button>';
       }
     } else if (aqui) {
+      var r = recorridaDe(aqui);
       html = 'Estás en <b>' + esc(aqui.nombre) + '</b>' + (cultivoEn(aqui) ? ' · ' + esc(cultivoConVariedad(cultivoEn(aqui), variedadEn(aqui))) : '') +
-        ' <a class="btn-texto" href="#/lote/' + aqui.id + '">Ver lote</a>';
+        ' <a class="btn-texto" href="#/lote/' + aqui.id + '">Ver lote</a>' +
+        '<small>' + (r ? 'Última recorrida: ' + fecha(r.fecha) + ' (' + textoHace(r.dias) + ')' : 'Sin recorrer en la campaña') + '</small>';
     } else if (dibujados.length) {
       var cercano = dibujados.map(function (l) { return { lote: l, d: distanciaMetros(punto, centroDe(l.contorno)) }; })
         .sort(function (a, b) { return a.d - b.d; })[0];
@@ -1634,7 +1608,7 @@
     }
     var html = '<h1>Mapa y gráficos</h1>' + pestaniasCampo('graficos') +
       '<div class="opciones" id="vista-grafico">' +
-      '<button type="button" data-accion="vista-grafico" data-valor="plagas" class="' + (campo.vistaGrafico === 'plagas' ? 'activo' : '') + '">Plagas y umbral</button>' +
+      '<button type="button" data-accion="vista-grafico" data-valor="plagas" class="' + (campo.vistaGrafico === 'plagas' ? 'activo' : '') + '">Plagas</button>' +
       '<button type="button" data-accion="vista-grafico" data-valor="resumen" class="' + (campo.vistaGrafico === 'resumen' ? 'activo' : '') + '">Resumen de la campaña</button></div>';
 
     if (campo.vistaGrafico === 'plagas') {
@@ -1647,7 +1621,7 @@
           return '<option value="' + l.id + '"' + (l.id === campo.loteGrafico ? ' selected' : '') + '>' + esc(l.nombre) + ' · ' + esc(cultivoEn(l)) + '</option>';
         }).join('') + '</select></div>';
     } else {
-      html += '<div class="chips" role="group" aria-label="Qué mostrar">' + [['estado', 'Estado de los lotes'], ['productos', 'Productos por tipo'], ['hectareas', 'Hectáreas por cultivo']].map(function (o) {
+      html += '<div class="chips" role="group" aria-label="Qué mostrar">' + [['recorrida', 'Recorrida de los lotes'], ['productos', 'Productos por tipo'], ['hectareas', 'Hectáreas por cultivo']].map(function (o) {
         return '<button type="button" class="chip-filtro' + (campo.resumen === o[0] ? ' activo' : '') + '" data-accion="resumen-grafico" data-valor="' + o[0] + '">' + o[1] + '</button>';
       }).join('') + '</div>';
     }
@@ -1697,21 +1671,13 @@
       var color = colorDePlaga(cultivo, nombre);
       var valores = monitoreos.map(function (m) {
         var r = resultados(m).find(function (x) { return x.nombre === nombre; });
-        return r ? { x: tiempo(m), y: Math.round(r.valor * 10) / 10, umbral: r.umbral } : null;
+        return r ? { x: tiempo(m), y: Math.round(r.valor * 10) / 10 } : null;
       }).filter(Boolean);
       series.push({
         label: nombre, plaga: nombre, data: valores, borderColor: color, backgroundColor: color,
         borderWidth: 2, pointRadius: 4, pointHoverRadius: 6, pointBorderColor: '#ffffff', pointBorderWidth: 2, tension: 0,
         hidden: !!campo.seriesOcultas[nombre]
       });
-      var umbrales = valores.filter(function (v) { return v.umbral; }).map(function (v) { return { x: v.x, y: v.umbral }; });
-      if (umbrales.length) {
-        series.push({
-          label: 'Umbral ' + nombre.toLowerCase(), plaga: nombre, esUmbral: true, data: umbrales, borderColor: color, backgroundColor: color,
-          borderWidth: 2, borderDash: [6, 5], pointRadius: 0, pointHoverRadius: 0, stepped: 'before',
-          hidden: !campo.umbralesVisibles || !!campo.seriesOcultas[nombre]
-        });
-      }
     });
 
     document.getElementById('titulo-grafico').innerHTML = '<b>' + esc(lote.nombre) + '</b> · individuos por metro lineal en cada monitoreo';
@@ -1739,13 +1705,11 @@
     };
     campo.grafico = new window.Chart(document.getElementById('grafico'), { type: 'line', data: { datasets: series }, options: opciones });
 
-    // Botones para mostrar u ocultar cada plaga y las líneas de umbral (sirven de leyenda).
-    var hayUmbrales = series.some(function (s) { return s.esUmbral; });
+    // Botones para mostrar u ocultar cada plaga (sirven de leyenda).
     document.getElementById('series-grafico').innerHTML = nombres.map(function (nombre) {
       return '<button type="button" class="chip-filtro' + (campo.seriesOcultas[nombre] ? '' : ' activo') + '" data-accion="serie-grafico" data-valor="' + esc(nombre) + '">' +
         '<i class="muestra" style="background:' + colorDePlaga(cultivo, nombre) + '"></i>' + esc(nombre) + '</button>';
-    }).join('') + (hayUmbrales ? '<button type="button" class="chip-filtro' + (campo.umbralesVisibles ? ' activo' : '') + '" data-accion="umbrales-grafico">' +
-      '<i class="muestra rayada"></i>Umbrales</button>' : '');
+    }).join('');
 
     document.getElementById('tabla-grafico').innerHTML = '<table><thead><tr><th>Fecha</th>' +
       nombres.map(function (n) { return '<th>' + esc(n) + '</th>'; }).join('') + '</tr></thead><tbody>' +
@@ -1753,7 +1717,7 @@
         var rs = resultados(m);
         return '<tr><td>' + fecha(m.fecha) + '</td>' + nombres.map(function (n) {
           var r = rs.find(function (x) { return x.nombre === n; });
-          return '<td>' + (r ? num(r.valor) + (r.umbral ? ' <small>(umbral ' + num(r.umbral) + ')</small>' : '') : '—') + '</td>';
+          return '<td>' + (r ? num(r.valor) : '—') + '</td>';
         }).join('') + '</tr>';
       }).join('') + '</tbody></table>';
   }
@@ -1766,13 +1730,13 @@
     var titulo;
     var unidad;
 
-    if (campo.resumen === 'estado') {
+    if (campo.resumen === 'recorrida') {
       var cuenta = { rojo: 0, amarillo: 0, verde: 0, sin: 0 };
       lotes.forEach(function (l) { var e = estadoLote(l); cuenta[e || 'sin']++; });
-      etiquetas = ['Supera umbral', 'Cerca del umbral', 'Bajo umbral', 'Sin monitoreos'];
-      valores = [cuenta.rojo, cuenta.amarillo, cuenta.verde, cuenta.sin];
-      colores = [COLOR_ESTADO.rojo, COLOR_ESTADO.amarillo, COLOR_ESTADO.verde, '#b9c0b4'];
-      titulo = 'Estado de los lotes según su último monitoreo';
+      etiquetas = [ESTADOS.verde, ESTADOS.amarillo, ESTADOS.rojo, 'Sin recorrer'];
+      valores = [cuenta.verde, cuenta.amarillo, cuenta.rojo, cuenta.sin];
+      colores = [COLOR_ESTADO.verde, COLOR_ESTADO.amarillo, COLOR_ESTADO.rojo, '#b9c0b4'];
+      titulo = 'Cuándo se recorrió cada lote por última vez';
       unidad = 'lotes';
     } else if (campo.resumen === 'productos') {
       var aplicaciones = datos.aplicaciones.filter(function (a) { return a.campania === datos.campania; });
@@ -1937,7 +1901,7 @@
   function vistaEquipo(mensaje) {
     var conectado = !!claveEquipo();
     var html = '<a class="volver" href="#/">' + icono('volver') + 'Lotes</a><h1>Compartir con el equipo</h1>' +
-      '<p class="sub">Con la misma clave, todos los teléfonos ven y cargan los mismos lotes, monitoreos, productos y umbrales. ' +
+      '<p class="sub">Con la misma clave, todos los teléfonos ven y cargan los mismos lotes, monitoreos, productos y plagas. ' +
       'Sin señal se sigue usando igual: los cambios se suben solos al volver la conexión.</p>';
 
     if (conectado) {
@@ -2054,7 +2018,7 @@
 
     if (partes[0] !== 'equipo') datosDelEquipo = null;
     if (partes[0] === 'equipo') return vistaEquipo();
-    if (partes[0] === 'umbrales') return vistaUmbrales();
+    if (partes[0] === 'plagas' || partes[0] === 'umbrales') return vistaPlagas();
     if (partes[0] === 'campo') {
       if (partes[1] === 'graficos') return vistaGraficos();
       if (partes[1] === 'dibujar' && (lote = buscarLote(partes[2]))) return vistaDibujo(lote);
