@@ -3,7 +3,8 @@
 // lo que se borró en cualquier lado queda borrado. Lo usan la app y el servidor.
 (function (raiz) {
   // lugares: puntos de referencia del mapa (por ejemplo, el casco).
-  var COLECCIONES = ['lotes', 'monitoreos', 'aplicaciones', 'lugares'];
+  // productos y movimientos: el stock (cada ingreso o salida es un movimiento, así no se pisan entre teléfonos).
+  var COLECCIONES = ['lotes', 'monitoreos', 'aplicaciones', 'lugares', 'productos', 'movimientos'];
 
   function combinar(a, b) {
     a = a || {};

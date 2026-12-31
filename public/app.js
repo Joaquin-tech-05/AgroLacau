@@ -152,6 +152,8 @@
     d.campania = d.campania || actual;
     d.aplicaciones = d.aplicaciones || [];
     d.lugares = d.lugares || [];
+    d.productos = d.productos || [];
+    d.movimientos = d.movimientos || [];
     d.umbrales = d.umbrales || umbralesIniciales();
     // Antes había un solo umbral por plaga: se usa para las dos etapas.
     Object.keys(d.umbrales).forEach(function (cultivo) {
@@ -398,9 +400,11 @@
       '<div class="dato"><span>Lotes</span><b>' + conCultivo.length + '</b><small>' + num(hectareas) + ' ha</small></div>' +
       '<div class="dato"><span>Monitoreos</span><b>' + monitoreos.length + '</b><small>en la campaña</small></div>' +
       '<div class="dato' + (paraRecorrer.length ? ' alerta' : '') + '"><span>Para recorrer</span><b>' + paraRecorrer.length + '</b><small>más de ' + DIAS_AMARILLO + ' días o nunca</small></div>' +
-      '<div class="dato"><span>Productos</span><b>' + aplicaciones.length + '</b><small>aplicados</small></div>' +
+      '<a class="dato' + (productosBajos().length ? ' alerta' : '') + '" href="#/stock"><span>Stock bajo</span><b>' + productosBajos().length + '</b><small>' +
+      (datos.productos.length ? 'de ' + datos.productos.length + ' productos' : 'cargá tus productos') + '</small></a>' +
       '</div>' +
-      '<div class="fila-botones dos"><a class="btn btn-secundario" href="#/lote/nuevo">' + icono('mas') + 'Agregar lote</a></div>' +
+      '<div class="fila-botones dos"><a class="btn btn-secundario" href="#/lote/nuevo">' + icono('mas') + 'Agregar lote</a>' +
+      '<a class="btn btn-suave" href="#/stock">' + icono('frasco') + 'Stock</a></div>' +
       '<a class="btn btn-suave ancho boton-campo" href="#/campo/mapa">' + icono('mapa') + 'Mapa y gráficos</a>';
 
     CULTIVOS.forEach(function (cultivo) {
@@ -563,33 +567,86 @@
 
   function formAplicacion(lote, aplicacion) {
     var editando = !!aplicacion;
-    var a = aplicacion || { producto: '', tipo: TIPOS_PRODUCTO[0], fecha: hoy(), dosis: '', notas: '' };
-    // Productos ya usados en cualquier lote, para sugerirlos al escribir.
+    var a = aplicacion || { producto: '', tipo: TIPOS_PRODUCTO[0], fecha: hoy(), dosis: '', notas: '', haAplicadas: lote.ha };
+    var stock = stockActual();
+    var productos = datos.productos.slice().sort(function (x, y) { return x.nombre.localeCompare(y.nombre); });
+    // Si se edita, lo que ya descontó esta aplicación vuelve a estar disponible.
+    var movPrevio = editando && datos.movimientos.find(function (m) { return m.aplicacionId === a.id; });
+    if (movPrevio) stock[movPrevio.productoId] += Number(movPrevio.cantidad) || 0;
+    var elegido = a.productoId && buscarProducto(a.productoId) ? a.productoId : (editando ? 'otro' : (productos[0] ? productos[0].id : 'otro'));
     var usados = datos.aplicaciones.map(function (x) { return x.producto; })
-      .filter(function (p, i, arr) { return arr.indexOf(p) === i; }).sort();
+      .filter(function (p, i, arr) { return p && arr.indexOf(p) === i; }).sort();
 
     app.innerHTML =
       '<a class="volver" href="#/lote/' + lote.id + '">' + icono('volver') + esc(lote.nombre) + '</a>' +
       '<h1>' + (editando ? 'Editar producto' : 'Producto aplicado') + '</h1>' +
-      '<p class="sub">' + esc(lote.nombre) + ' · ' + esc(cultivoConVariedad(cultivoEn(lote, a.campania) || '', variedadEn(lote, a.campania))) + '</p>' +
+      '<p class="sub">' + esc(lote.nombre) + ' · ' + esc(cultivoConVariedad(cultivoEn(lote, a.campania) || '', variedadEn(lote, a.campania))) + ' · ' + lote.ha + ' ha</p>' +
       '<form id="form-aplicacion" class="tarjeta">' +
-      '<div class="campo"><label for="a-producto">Producto</label><input id="a-producto" name="producto" required list="productos-usados" placeholder="Ej: Glifosato 66%" value="' + esc(a.producto) + '"/>' +
+      '<div class="campo"><label for="a-stock">Producto</label><select id="a-stock" name="stock">' +
+      productos.map(function (p) {
+        return '<option value="' + p.id + '"' + (p.id === elegido ? ' selected' : '') + '>' + esc(p.nombre) + ' · quedan ' + cantidadTexto(stock[p.id], p.unidad) + '</option>';
+      }).join('') + '<option value="otro"' + (elegido === 'otro' ? ' selected' : '') + '>Otro (no se descuenta del stock)</option></select>' +
+      (productos.length ? '' : '<p class="sub" style="margin:6px 0 0">Para descontar del stock, primero cargá el producto en <a href="#/stock">Stock</a>.</p>') + '</div>' +
+
+      // Producto del stock: dosis por hectárea y cantidad usada (se descuenta)
+      '<div id="con-stock">' +
+      '<div class="campos-2">' +
+      '<div class="campo"><label for="a-dosisha">Dosis por ha (<span class="unidad"></span>/ha)</label><input id="a-dosisha" name="dosisha" type="number" inputmode="decimal" min="0" step="any" placeholder="Ej: 2" value="' + esc(a.dosisPorHa || '') + '"/></div>' +
+      '<div class="campo"><label for="a-ha">Hectáreas aplicadas</label><input id="a-ha" name="ha" type="number" inputmode="decimal" min="0" step="any" value="' + esc(a.haAplicadas != null ? a.haAplicadas : lote.ha) + '"/></div>' +
+      '</div>' +
+      '<div class="campo"><label for="a-cantidad">Cantidad usada (<span class="unidad"></span>) · se descuenta del stock</label><input id="a-cantidad" name="cantidad" type="number" inputmode="decimal" min="0" step="any" value="' + esc(a.cantidad || '') + '"/>' +
+      '<p class="sub" id="stock-despues" style="margin:6px 0 0"></p></div>' +
+      '</div>' +
+
+      // Producto fuera del stock: como antes
+      '<div id="sin-stock">' +
+      '<div class="campo"><label for="a-producto">Nombre del producto</label><input id="a-producto" name="producto" list="productos-usados" placeholder="Ej: Glifosato 66%" value="' + esc(a.productoId ? '' : a.producto) + '"/>' +
       '<datalist id="productos-usados">' + usados.map(function (p) { return '<option value="' + esc(p) + '">'; }).join('') + '</datalist></div>' +
       '<div class="campos-2">' +
       '<div class="campo"><label for="a-tipo">Tipo</label><select id="a-tipo" name="tipo">' +
       TIPOS_PRODUCTO.map(function (t) { return '<option' + (t === a.tipo ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select></div>' +
+      '<div class="campo"><label for="a-dosis">Dosis</label><input id="a-dosis" name="dosis" placeholder="Ej: 2 l/ha" value="' + esc(a.productoId ? '' : a.dosis) + '"/></div>' +
+      '</div></div>' +
+
       '<div class="campo"><label for="a-fecha">Fecha</label><input id="a-fecha" name="fecha" type="date" value="' + a.fecha + '"/></div>' +
-      '</div>' +
-      '<div class="campo"><label for="a-dosis">Dosis</label><input id="a-dosis" name="dosis" placeholder="Ej: 2 l/ha" value="' + esc(a.dosis) + '"/></div>' +
       '<div class="campo"><label for="a-notas">Notas</label><textarea id="a-notas" name="notas" rows="2" placeholder="Opcional">' + esc(a.notas) + '</textarea>' +
       botonDictado('a-notas') + '</div>' +
       '<button class="btn-principal" type="submit">Guardar producto</button>' +
       '</form>' +
       (editando ? '<div class="fila-botones"><button type="button" class="btn-peligro" data-accion="borrar-aplicacion" data-id="' + a.id + '">' + icono('borrar') + 'Borrar producto</button></div>' : '');
 
-    document.getElementById('form-aplicacion').addEventListener('submit', function (e) {
+    var f = document.getElementById('form-aplicacion');
+    var cantidadTocada = editando && !!a.cantidad;
+    function actualizar() {
+      var p = buscarProducto(f.stock.value);
+      document.getElementById('con-stock').hidden = !p;
+      document.getElementById('sin-stock').hidden = !!p;
+      f.producto.required = !p;
+      if (!p) return;
+      document.querySelectorAll('#form-aplicacion .unidad').forEach(function (el) { el.textContent = p.unidad; });
+      var dosis = parseFloat(String(f.dosisha.value).replace(',', '.')) || 0;
+      var ha = parseFloat(String(f.ha.value).replace(',', '.')) || 0;
+      if (!cantidadTocada && dosis && ha) f.cantidad.value = Math.round(dosis * ha * 100) / 100;
+      var usada = parseFloat(String(f.cantidad.value).replace(',', '.')) || 0;
+      var queda = stock[p.id] - usada;
+      var txt = document.getElementById('stock-despues');
+      txt.textContent = 'Hay ' + cantidadTexto(stock[p.id], p.unidad) + ' · después quedan ' + cantidadTexto(queda, p.unidad) +
+        (estaBajo(p, queda) ? (queda < 0 ? ' (no alcanza)' : ' (por debajo del mínimo)') : '');
+      txt.classList.toggle('error-texto', estaBajo(p, queda));
+    }
+    f.addEventListener('input', function (e) {
+      if (e.target.name === 'cantidad') cantidadTocada = !!e.target.value;
+      if (e.target.name === 'dosisha' || e.target.name === 'ha') cantidadTocada = false;
+      actualizar();
+    });
+    f.stock.addEventListener('change', function () { cantidadTocada = false; actualizar(); });
+    actualizar();
+
+    f.addEventListener('submit', function (e) {
       e.preventDefault();
-      var f = e.target;
+      var p = buscarProducto(f.stock.value);
+      var cantidad = p ? parseFloat(String(f.cantidad.value).replace(',', '.')) || 0 : 0;
+      if (p && !(cantidad > 0)) { alert('Cargá la dosis por hectárea o la cantidad usada.'); return; }
       if (editando) {
         a = buscarAplicacion(a.id);
         if (!a) { alert('Este producto fue borrado desde otro teléfono.'); location.hash = '#/lote/' + lote.id; return; }
@@ -598,14 +655,329 @@
         datos.aplicaciones.push(a);
       }
       tocar(a);
-      a.producto = f.producto.value.trim();
-      a.tipo = f.tipo.value;
       a.fecha = f.fecha.value || hoy();
-      a.dosis = f.dosis.value.trim();
       a.notas = f.notas.value.trim();
-      guardar();
+      var mov = datos.movimientos.find(function (m) { return m.aplicacionId === a.id; });
+      if (p) {
+        var dosis = parseFloat(String(f.dosisha.value).replace(',', '.')) || 0;
+        a.productoId = p.id;
+        a.producto = p.nombre;
+        a.tipo = p.tipo || 'Otro';
+        a.dosisPorHa = dosis || null;
+        a.haAplicadas = parseFloat(String(f.ha.value).replace(',', '.')) || null;
+        a.cantidad = cantidad;
+        a.dosis = (dosis ? num(dosis) + ' ' + p.unidad + '/ha · ' : '') + cantidadTexto(cantidad, p.unidad);
+        var antes = stockActual()[p.id];
+        if (mov && mov.productoId === p.id) {
+          mov.cantidad = cantidad;
+          mov.fecha = a.fecha;
+          tocar(mov);
+        } else {
+          if (mov) borrarRegistros('movimientos', function (x) { return x.id === mov.id; });
+          mov = { id: nuevoId(), productoId: p.id, tipo: 'salida', cantidad: cantidad, fecha: a.fecha, loteId: lote.id, aplicacionId: a.id, quien: quienSoy() };
+          tocar(mov);
+          datos.movimientos.push(mov);
+        }
+        guardar();
+        revisarStockBajo(p, antes);
+      } else {
+        delete a.productoId; delete a.dosisPorHa; delete a.haAplicadas; delete a.cantidad;
+        a.producto = f.producto.value.trim();
+        a.tipo = f.tipo.value;
+        a.dosis = f.dosis.value.trim();
+        if (mov) borrarRegistros('movimientos', function (x) { return x.id === mov.id; });
+        guardar();
+      }
       location.hash = '#/lote/' + lote.id;
     });
+  }
+
+  // ---------- Stock de productos ----------
+
+  var UNIDADES = ['l', 'kg', 'bolsas', 'bidones', 'unidades'];
+
+  function buscarProducto(id) { return datos.productos.find(function (p) { return p.id === id; }); }
+  function stockActual() { return window.stockProductos.calcularStock(datos); }
+  function productosBajos() { return window.stockProductos.productosBajos(datos); }
+  function cantidadTexto(n, unidad) { return num(Math.round(n * 10) / 10) + ' ' + (unidad || ''); }
+  function estaBajo(p, s) { return s <= 0 || (Number(p.minimo) > 0 && s < Number(p.minimo)); }
+
+  function movimientosDe(productoId) {
+    return datos.movimientos.filter(function (m) { return m.productoId === productoId; })
+      .sort(function (a, b) { return (b.fecha + (b.actualizado || 0)).localeCompare(a.fecha + (a.actualizado || 0)); });
+  }
+
+  // Nombre de quien hace el movimiento (el mismo que se usa en los monitoreos de este celular).
+  function quienSoy() {
+    if (!datos.ultimoMonitoreador) {
+      var n = (prompt('¿Cómo te llamás? Queda anotado en el historial del stock.') || '').trim();
+      if (n) { datos.ultimoMonitoreador = n; guardarLocal(); }
+    }
+    return datos.ultimoMonitoreador || '';
+  }
+
+  // Registra un ingreso o una salida. Avisa si el producto queda por debajo de su mínimo.
+  function registrarMovimiento(producto, tipo, cantidad, extra) {
+    var antes = stockActual()[producto.id];
+    var m = Object.assign({ id: nuevoId(), productoId: producto.id, tipo: tipo, cantidad: cantidad, fecha: hoy(), quien: quienSoy() }, extra || {});
+    tocar(m);
+    datos.movimientos.push(m);
+    guardar();
+    revisarStockBajo(producto, antes);
+    return m;
+  }
+
+  function revisarStockBajo(producto, antes) {
+    var ahora = stockActual()[producto.id];
+    if (estaBajo(producto, ahora) && !estaBajo(producto, antes)) avisoStockBajo(producto, ahora);
+  }
+
+  // Aviso en pantalla y, si el celular lo permite, notificación del sistema (misma etiqueta que la del servidor: no se duplica).
+  function avisoStockBajo(producto, cantidad) {
+    var titulo = cantidad <= 0 ? 'Sin stock: ' + producto.nombre : 'Stock bajo: ' + producto.nombre;
+    var cuerpo = 'Quedan ' + cantidadTexto(Math.max(0, cantidad), producto.unidad) +
+      (Number(producto.minimo) > 0 ? ' (mínimo ' + cantidadTexto(Number(producto.minimo), producto.unidad) + ')' : '');
+    mostrarToast(titulo + '. ' + cuerpo, 'alerta');
+    if (window.Notification && Notification.permission === 'granted' && navigator.serviceWorker) {
+      navigator.serviceWorker.ready.then(function (reg) {
+        reg.showNotification(titulo, { body: cuerpo, tag: 'stock-' + producto.id, icon: '/img/icono-192.png', badge: '/img/favicon.png', data: { url: '/#/stock/' + producto.id } });
+      }).catch(function () { /* sin service worker: alcanza con el aviso en pantalla */ });
+    }
+  }
+
+  function mostrarToast(texto, tipo) {
+    var t = document.createElement('div');
+    t.className = 'toast ' + (tipo || '');
+    t.setAttribute('role', 'status');
+    t.textContent = texto;
+    document.body.appendChild(t);
+    setTimeout(function () { t.classList.add('saliendo'); }, 4500);
+    setTimeout(function () { t.remove(); }, 5000);
+  }
+
+  function itemProducto(p, s) {
+    var bajo = estaBajo(p, s);
+    return '<a class="item ' + (bajo ? 'borde-rojo' : '') + '" href="#/stock/' + p.id + '"><span class="item-icono">' + icono('frasco') + '</span>' +
+      '<div class="item-cuerpo"><div class="item-titulo">' + esc(p.nombre) + (bajo ? ' <span class="chip rojo">' + (s <= 0 ? 'Sin stock' : 'Stock bajo') + '</span>' : '') + '</div>' +
+      '<div class="item-detalle">' + esc(p.tipo || '') + (Number(p.minimo) > 0 ? ' · mínimo ' + cantidadTexto(Number(p.minimo), p.unidad) : '') + '</div></div>' +
+      '<b class="stock-cantidad' + (bajo ? ' bajo' : '') + '">' + cantidadTexto(s, p.unidad) + '</b></a>';
+  }
+
+  function vistaStock() {
+    var stock = stockActual();
+    var productos = datos.productos.slice().sort(function (a, b) {
+      var ba = estaBajo(a, stock[a.id]) ? 0 : 1, bb = estaBajo(b, stock[b.id]) ? 0 : 1;
+      return ba - bb || a.nombre.localeCompare(b.nombre);
+    });
+    var bajos = productos.filter(function (p) { return estaBajo(p, stock[p.id]); });
+    var html = '<a class="volver" href="#/">' + icono('volver') + 'Lotes</a><h1>Stock de productos</h1>' +
+      '<p class="sub">Se descuenta solo al registrar un producto aplicado en un lote. Avisa cuando un producto queda por debajo de su mínimo.</p>' +
+      '<div id="avisos-push"></div>' +
+      '<a class="btn btn-secundario ancho" href="#/stock/nuevo">' + icono('mas') + 'Agregar producto</a>';
+    if (bajos.length) html += '<h2 class="titulo-alerta">' + icono('alerta') + 'Stock bajo <span class="contador rojo">' + bajos.length + '</span></h2>';
+    html += productos.length
+      ? '<h2>Productos <span class="contador">' + productos.length + '</span></h2><div class="lista">' + productos.map(function (p) { return itemProducto(p, stock[p.id]); }).join('') + '</div>'
+      : '<p class="vacio" style="margin-top:12px">Todavía no hay productos. Agregá el primero con su stock actual.</p>';
+    app.innerHTML = html;
+    pintarAvisosPush();
+  }
+
+  function vistaProducto(p) {
+    var s = stockActual()[p.id];
+    var bajo = estaBajo(p, s);
+    var movs = movimientosDe(p.id);
+    var html = '<a class="volver" href="#/stock">' + icono('volver') + 'Stock</a><h1>' + esc(p.nombre) + '</h1>' +
+      '<p class="sub">' + esc(p.tipo || '') + (Number(p.minimo) > 0 ? ' · aviso con menos de ' + cantidadTexto(Number(p.minimo), p.unidad) : ' · sin mínimo cargado') + '</p>' +
+      '<div class="tarjeta stock-grande' + (bajo ? ' bajo' : '') + '"><span>Stock actual</span><b>' + cantidadTexto(s, p.unidad) + '</b>' +
+      (bajo ? '<span class="chip rojo">' + (s <= 0 ? 'Sin stock' : 'Por debajo del mínimo') + '</span>' : '') + '</div>' +
+      '<div class="fila-botones tres">' +
+      '<button type="button" class="btn-suave" data-accion="stock-restar" data-id="' + p.id + '" data-valor="5">−5 ' + esc(p.unidad) + '</button>' +
+      '<button type="button" class="btn-suave" data-accion="stock-restar" data-id="' + p.id + '" data-valor="10">−10 ' + esc(p.unidad) + '</button>' +
+      '<button type="button" class="btn-suave" data-accion="stock-restar" data-id="' + p.id + '">Otra cantidad</button></div>' +
+      '<div class="fila-botones"><button type="button" class="btn-secundario ancho" data-accion="stock-cargar" data-id="' + p.id + '">' + icono('mas') + 'Cargar stock (entra producto)</button></div>' +
+      '<h2>Historial <span class="contador">' + movs.length + '</span></h2>';
+    html += movs.length ? '<div class="lista">' + movs.map(function (m) {
+      var lote = m.loteId && buscarLote(m.loteId);
+      var signo = m.tipo === 'ingreso' ? '+' : '−';
+      return '<div class="item"><div class="item-cuerpo"><div class="item-titulo"><span class="mov ' + m.tipo + '">' + signo + cantidadTexto(Number(m.cantidad), p.unidad) + '</span></div>' +
+        '<div class="item-detalle">' + fecha(m.fecha) + (m.quien ? ' · ' + esc(m.quien) : '') +
+        (lote ? ' · aplicado en ' + esc(lote.nombre) : m.tipo === 'ingreso' ? ' · ingreso' : ' · salida') + (m.nota ? ' · ' + esc(m.nota) : '') + '</div></div>' +
+        (m.aplicacionId ? '' : '<button type="button" class="btn-peligro" data-accion="stock-borrar-mov" data-id="' + m.id + '" aria-label="Borrar movimiento">' + icono('borrar') + '</button>') + '</div>';
+    }).join('') + '</div>' : '<p class="vacio">Sin movimientos todavía.</p>';
+    html += '<div class="fila-botones" style="margin-top:24px">' +
+      '<a class="btn btn-texto" href="#/stock/' + p.id + '/editar">' + icono('editar') + 'Editar producto</a>' +
+      '<button type="button" class="btn-peligro" data-accion="stock-borrar-producto" data-id="' + p.id + '">' + icono('borrar') + 'Borrar producto</button></div>';
+    app.innerHTML = html;
+  }
+
+  function formProducto(p) {
+    var editando = !!p;
+    p = p || { nombre: '', tipo: TIPOS_PRODUCTO[0], unidad: 'l', minimo: '' };
+    app.innerHTML = '<a class="volver" href="' + (editando ? '#/stock/' + p.id : '#/stock') + '">' + icono('volver') + 'Volver</a>' +
+      '<h1>' + (editando ? 'Editar producto' : 'Nuevo producto') + '</h1>' +
+      '<form id="form-producto" class="tarjeta">' +
+      '<div class="campo"><label for="p-nombre">Nombre</label><input id="p-nombre" name="nombre" required placeholder="Ej: Glifosato 66%" value="' + esc(p.nombre) + '"/></div>' +
+      '<div class="campos-2">' +
+      '<div class="campo"><label for="p-tipo">Tipo</label><select id="p-tipo" name="tipo">' +
+      TIPOS_PRODUCTO.map(function (t) { return '<option' + (t === p.tipo ? ' selected' : '') + '>' + t + '</option>'; }).join('') + '</select></div>' +
+      '<div class="campo"><label for="p-unidad">Unidad</label><select id="p-unidad" name="unidad">' +
+      UNIDADES.map(function (u) { return '<option' + (u === p.unidad ? ' selected' : '') + '>' + u + '</option>'; }).join('') + '</select></div>' +
+      '</div><div class="campos-2">' +
+      (editando ? '' : '<div class="campo"><label for="p-inicial">Stock actual</label><input id="p-inicial" name="inicial" type="number" inputmode="decimal" min="0" step="any" placeholder="0"/></div>') +
+      '<div class="campo"><label for="p-minimo">Avisar con menos de</label><input id="p-minimo" name="minimo" type="number" inputmode="decimal" min="0" step="any" placeholder="Ej: 200" value="' + esc(p.minimo) + '"/></div>' +
+      '</div>' +
+      '<button class="btn-principal" type="submit">Guardar producto</button></form>';
+
+    document.getElementById('form-producto').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var f = e.target;
+      if (editando) {
+        p = buscarProducto(p.id);
+        if (!p) { alert('Este producto fue borrado desde otro teléfono.'); location.hash = '#/stock'; return; }
+      } else {
+        p = { id: nuevoId() };
+        datos.productos.push(p);
+      }
+      tocar(p);
+      p.nombre = f.nombre.value.trim();
+      p.tipo = f.tipo.value;
+      p.unidad = f.unidad.value;
+      p.minimo = Number(f.minimo.value) || 0;
+      var inicial = !editando && Number(f.inicial.value);
+      if (inicial > 0) {
+        registrarMovimiento(p, 'ingreso', inicial, { nota: 'Stock inicial' });
+      } else {
+        guardar();
+      }
+      location.hash = '#/stock/' + p.id;
+    });
+  }
+
+  function pedirCantidad(texto) {
+    var v = prompt(texto);
+    if (v == null) return null;
+    var n = parseFloat(String(v).replace(',', '.'));
+    if (!(n > 0)) { alert('Escribí una cantidad mayor a cero.'); return null; }
+    return n;
+  }
+
+  function accionStock(accion, el) {
+    var p = el.dataset.id && buscarProducto(el.dataset.id);
+    if (accion === 'stock-restar' && p) {
+      var n = el.dataset.valor ? Number(el.dataset.valor) : pedirCantidad('¿Cuánto restar de ' + p.nombre + '? (en ' + p.unidad + ')');
+      if (!n) return true;
+      var s = stockActual()[p.id];
+      if (n > s && !confirm('El stock de ' + p.nombre + ' quedaría en negativo (' + cantidadTexto(s - n, p.unidad) + '). ¿Restar igual?')) return true;
+      registrarMovimiento(p, 'salida', n);
+      vistaProducto(p);
+      return true;
+    }
+    if (accion === 'stock-cargar' && p) {
+      var c = pedirCantidad('¿Cuánto entra de ' + p.nombre + '? (en ' + p.unidad + ')');
+      if (!c) return true;
+      registrarMovimiento(p, 'ingreso', c);
+      vistaProducto(p);
+      return true;
+    }
+    if (accion === 'stock-borrar-mov') {
+      var m = datos.movimientos.find(function (x) { return x.id === el.dataset.id; });
+      if (!m || !confirm('¿Borrar este movimiento? El stock se recalcula.')) return true;
+      p = buscarProducto(m.productoId);
+      var antes = stockActual()[p.id];
+      borrarRegistros('movimientos', function (x) { return x.id === m.id; });
+      guardar();
+      revisarStockBajo(p, antes);
+      vistaProducto(p);
+      return true;
+    }
+    if (accion === 'stock-borrar-producto' && p) {
+      if (!confirm('¿Borrar "' + p.nombre + '" y todo su historial? Los productos aplicados en los lotes no se borran.')) return true;
+      borrarRegistros('movimientos', function (x) { return x.productoId === p.id; });
+      borrarRegistros('productos', function (x) { return x.id === p.id; });
+      guardar();
+      location.hash = '#/stock';
+      return true;
+    }
+    if (accion === 'activar-avisos') { activarAvisos(); return true; }
+    if (accion === 'desactivar-avisos') { desactivarAvisos(); return true; }
+    return false;
+  }
+
+  // ----- Avisos (notificaciones push) -----
+
+  function soportaAvisos() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+
+  function base64aBytes(b64) {
+    var s = (b64 + '==='.slice((b64.length + 3) % 4)).replace(/-/g, '+').replace(/_/g, '/');
+    var bin = atob(s);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function pedirPush(metodo, cuerpo) {
+    return fetch('/api/push', {
+      method: metodo, cache: 'no-store',
+      headers: { 'Content-Type': 'application/json', 'X-Clave': encodeURIComponent(claveEquipo() || '') },
+      body: cuerpo ? JSON.stringify(cuerpo) : undefined
+    }).then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || 'Error ' + r.status); return j; }); });
+  }
+
+  function cajaAvisos(html) {
+    var caja = document.getElementById('avisos-push');
+    if (caja) caja.innerHTML = html;
+  }
+
+  function pintarAvisosPush() {
+    var esIphone = /iPhone|iPad/.test(navigator.userAgent);
+    var instalada = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+    if (!soportaAvisos()) {
+      return cajaAvisos('<div class="aviso"><p><b>Avisos de stock bajo:</b> ' + (esIphone && !instalada
+        ? 'en iPhone llegan solo si la app está instalada. Tocá Compartir → "Agregar a pantalla de inicio" y abrila desde el ícono.'
+        : 'este navegador no permite notificaciones. Los avisos se ven igual dentro de la app.') + '</p></div>');
+    }
+    if (!claveEquipo()) {
+      return cajaAvisos('<div class="aviso"><p><b>Avisos de stock bajo:</b> conectá este celular con el equipo para recibirlos.</p>' +
+        '<a class="btn btn-secundario" href="#/equipo">Conectar con el equipo</a></div>');
+    }
+    if (Notification.permission === 'denied') {
+      return cajaAvisos('<div class="aviso error"><p><b>Las notificaciones están bloqueadas</b> para esta app. Habilitalas en la configuración del celular (Notificaciones → Agro Lacau) y volvé a esta pantalla.</p></div>');
+    }
+    navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+      cajaAvisos(sub && Notification.permission === 'granted'
+        ? '<div class="tarjeta avisos-ok">' + icono('alerta') + '<span><b>Avisos activados en este celular.</b> Llegan aunque esté bloqueado.</span>' +
+          '<button type="button" class="btn-texto" data-accion="desactivar-avisos">Desactivar</button></div>'
+        : '<div class="aviso"><p><b>Recibí un aviso en este celular</b> cuando un producto quede por debajo de su mínimo, aunque esté bloqueado.</p>' +
+          '<button type="button" class="btn btn-secundario" data-accion="activar-avisos">' + icono('alerta') + 'Activar avisos</button></div>');
+    });
+  }
+
+  function activarAvisos() {
+    cajaAvisos('<p class="sub">Activando avisos…</p>');
+    Notification.requestPermission().then(function (permiso) {
+      if (permiso !== 'granted') throw new Error('No se dio permiso para las notificaciones.');
+      return Promise.all([navigator.serviceWorker.ready, pedirPush('GET')]);
+    }).then(function (r) {
+      var reg = r[0];
+      return reg.pushManager.getSubscription().then(function (vieja) {
+        return vieja || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64aBytes(r[1].clavePublica) });
+      });
+    }).then(function (sub) {
+      return pedirPush('POST', { suscripcion: sub.toJSON(), nombre: datos.ultimoMonitoreador || '' });
+    }).then(function () {
+      mostrarToast('Listo: este celular va a recibir los avisos de stock bajo.');
+      pintarAvisosPush();
+    }).catch(function (e) {
+      cajaAvisos('<div class="aviso error"><p>No se pudieron activar los avisos: ' + esc(e.message) + '</p>' +
+        '<button type="button" class="btn btn-secundario" data-accion="activar-avisos">Probar de nuevo</button></div>');
+    });
+  }
+
+  function desactivarAvisos() {
+    navigator.serviceWorker.ready.then(function (reg) { return reg.pushManager.getSubscription(); }).then(function (sub) {
+      if (!sub) return;
+      return pedirPush('DELETE', { suscripcion: sub.toJSON() }).catch(function () {}).then(function () { return sub.unsubscribe(); });
+    }).then(pintarAvisosPush);
   }
 
   // ---------- Pantalla: Nuevo / editar monitoreo ----------
@@ -872,6 +1244,7 @@
     if (accion === 'exportar') return exportarMonitoreos();
     if (accion === 'sincronizar') return sincronizar();
     if (accionCampo(accion, el)) return;
+    if (accionStock(accion, el)) return;
     if (accion === 'ver-clave') {
       var campo = document.getElementById('e-clave');
       campo.type = campo.type === 'password' ? 'text' : 'password';
@@ -901,8 +1274,10 @@
 
     if (accion === 'borrar-aplicacion') {
       var ap = buscarAplicacion(el.dataset.id);
-      if (!confirm('¿Borrar "' + ap.producto + '" del ' + fecha(ap.fecha) + '?')) return;
+      if (!confirm('¿Borrar "' + ap.producto + '" del ' + fecha(ap.fecha) + '?' + (ap.productoId ? ' Lo descontado vuelve al stock.' : ''))) return;
       borrarRegistros('aplicaciones', function (x) { return x.id === ap.id; });
+      // Se devuelve al stock lo que se había descontado.
+      borrarRegistros('movimientos', function (x) { return x.aplicacionId === ap.id; });
       guardar();
       location.hash = '#/lote/' + ap.loteId;
       return;
@@ -1801,6 +2176,8 @@
       monitoreos: datos.monitoreos,
       aplicaciones: datos.aplicaciones,
       lugares: datos.lugares,
+      productos: datos.productos,
+      movimientos: datos.movimientos,
       umbrales: datos.umbrales,
       umbralesActualizado: datos.umbralesActualizado,
       borrados: datos.borrados
@@ -2100,6 +2477,12 @@
     if (partes[0] !== 'equipo') datosDelEquipo = null;
     if (partes[0] === 'equipo') return vistaEquipo();
     if (partes[0] === 'plagas' || partes[0] === 'umbrales') return vistaPlagas();
+    if (partes[0] === 'stock') {
+      var prod;
+      if (partes[1] === 'nuevo') return formProducto(null);
+      if (partes[1] && (prod = buscarProducto(partes[1]))) return partes[2] === 'editar' ? formProducto(prod) : vistaProducto(prod);
+      return vistaStock();
+    }
     if (partes[0] === 'campo') {
       if (partes[1] === 'graficos') return vistaGraficos();
       if (partes[1] === 'dibujar' && (lote = buscarLote(partes[2]))) return vistaDibujo(lote);

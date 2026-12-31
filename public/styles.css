@@ -289,3 +289,30 @@ button:disabled { opacity: 0.6; cursor: default; }
 .btn-dictar.grabando { background: var(--rojo); color: var(--blanco); animation: latido 1.2s ease-in-out infinite; }
 .dictado-estado { font-size: 13px; color: var(--texto-suave); }
 .dictado-estado.error { color: var(--rojo); font-weight: 600; }
+
+/* ---------- Stock de productos ---------- */
+
+a.dato { text-decoration: none; color: inherit; }
+.stock-cantidad { font-size: 17px; font-weight: 800; color: var(--verde-oscuro); white-space: nowrap; }
+.stock-cantidad.bajo { color: var(--rojo); }
+.stock-grande { text-align: center; }
+.stock-grande > span:first-child { display: block; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--texto-suave); }
+.stock-grande b { display: block; font-size: 38px; font-weight: 800; color: var(--verde-oscuro); letter-spacing: -0.02em; margin: 4px 0; }
+.stock-grande.bajo { background: var(--rojo-claro); border-color: #f2c9c3; }
+.stock-grande.bajo b { color: var(--rojo); }
+.fila-botones.tres > * { flex: 1; padding-left: 8px; padding-right: 8px; }
+.mov { font-weight: 800; }
+.mov.ingreso { color: var(--verde-ok); }
+.mov.salida { color: var(--rojo); }
+.avisos-ok { display: flex; align-items: center; gap: 10px; }
+.avisos-ok .ic { color: var(--verde-ok); }
+.avisos-ok span { flex: 1; font-size: 14px; }
+#con-stock[hidden], #sin-stock[hidden] { display: none; }
+
+.toast {
+  position: fixed; left: 16px; right: 16px; bottom: 90px; max-width: 560px; margin: 0 auto; z-index: 50;
+  background: var(--verde-oscuro); color: var(--blanco); padding: 14px 16px; border-radius: 12px; font-weight: 600;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25); transition: opacity 0.4s, transform 0.4s;
+}
+.toast.alerta { background: var(--rojo); }
+.toast.saliendo { opacity: 0; transform: translateY(10px); }

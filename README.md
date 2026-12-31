@@ -11,6 +11,10 @@ App simple para anotar monitoreos de lotes.
 - **Semáforo de recorrida**: verde si el lote se recorrió en los últimos 7 días, amarillo de 8 a 14, rojo más de 14, gris sin recorrer.
   La etapa se elige en cada monitoreo (o se detecta sola al escribir "V6", "R5"…). Semáforo: rojo desde el umbral,
   amarillo desde la mitad, verde por debajo. Los lotes que superan el umbral aparecen arriba de todo.
+- **Stock de productos**: unidad, mínimo y stock de cada producto; botones −5 / −10 / otra cantidad y carga
+  de ingresos; historial de movimientos (quién y cuándo). Al registrar un producto aplicado en un lote se
+  descuenta solo (dosis × hectáreas). Avisa cuando un producto queda por debajo del mínimo, también con
+  notificación al celular aunque esté bloqueado (Web Push; en iPhone, con la app instalada).
 - **Productos aplicados** por lote: producto, tipo, fecha, dosis y notas (editables).
 - **Compartir por WhatsApp**: arma un mensaje con el resultado del monitoreo y los productos aplicados
   en los últimos 30 días.

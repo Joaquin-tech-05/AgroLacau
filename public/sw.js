@@ -1,6 +1,6 @@
 // Service worker: guarda la app en el teléfono para que abra sin señal.
 // Al cambiar archivos de la app, subir VERSION para que los teléfonos descarguen la nueva.
-var VERSION = 'v4';
+var VERSION = 'v5';
 var CACHE_APP = 'agrolacau-app-' + VERSION;
 var CACHE_FUENTES = 'agrolacau-fuentes';
 var CACHE_MAPA = 'agrolacau-mapa';
@@ -12,6 +12,7 @@ var ARCHIVOS_APP = [
   '/styles.css',
   '/app.js',
   '/combinar.js',
+  '/stock.js',
   '/manifest.webmanifest',
   '/img/simbolo-blanco.png',
   '/img/logo-agrolacau.png',
@@ -96,3 +97,29 @@ function recortarMapa(cache) {
     claves.slice(0, Math.max(0, claves.length - MAXIMO_IMAGENES_MAPA)).forEach(function (k) { cache.delete(k); });
   });
 }
+
+// Avisos que manda el servidor (por ejemplo, stock bajo). Se muestran aunque la app esté cerrada.
+self.addEventListener('push', function (e) {
+  var d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) { d = { titulo: 'Agro Lacau', cuerpo: e.data && e.data.text() }; }
+  e.waitUntil(self.registration.showNotification(d.titulo || 'Agro Lacau', {
+    body: d.cuerpo || '',
+    tag: d.etiqueta,
+    renotify: true,
+    icon: '/img/icono-192.png',
+    badge: '/img/favicon.png',
+    data: { url: d.url || '/' }
+  }));
+});
+
+// Al tocar el aviso se abre la app en la pantalla del producto.
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var url = (e.notification.data && e.notification.data.url) || '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (ventanas) {
+    for (var i = 0; i < ventanas.length; i++) {
+      if ('focus' in ventanas[i]) { ventanas[i].navigate(url); return ventanas[i].focus(); }
+    }
+    return self.clients.openWindow(url);
+  }));
+});

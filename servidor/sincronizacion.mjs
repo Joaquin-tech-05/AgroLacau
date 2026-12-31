@@ -2,6 +2,7 @@
 // GET  /api/datos → devuelve los datos del equipo.
 // POST /api/datos → recibe los datos de un teléfono, los combina con los guardados y devuelve el resultado.
 import combinar from '../public/combinar.js';
+import stock from '../public/stock.js';
 
 var CLAVE_BLOB = 'datos';
 var INTENTOS = 5;
@@ -20,7 +21,28 @@ function respuesta(estado, cuerpo) {
   });
 }
 
-export async function manejar(req, store, claveEquipo) {
+// Clave del equipo correcta (o la respuesta de error que corresponde).
+export function verificarClave(req, claveEquipo) {
+  if (!claveEquipo || !normalizarClave(claveEquipo)) {
+    return respuesta(500, { error: 'Falta configurar la variable AGROLACAU_CLAVE en Netlify.' });
+  }
+  if (normalizarClave(req.headers.get('x-clave')) !== normalizarClave(claveEquipo)) {
+    return respuesta(401, { error: 'Clave incorrecta.' });
+  }
+  return null;
+}
+
+export { respuesta };
+
+// Productos que quedaron por debajo de su mínimo con este cambio (antes no lo estaban).
+function nuevosBajos(antes, despues) {
+  var ya = {};
+  stock.productosBajos(antes || {}).forEach(function (b) { ya[b.producto.id] = true; });
+  return stock.productosBajos(despues).filter(function (b) { return !ya[b.producto.id]; });
+}
+
+// opciones.alBajarStock(lista): se llama cuando uno o más productos quedan bajo su mínimo (para avisar).
+export async function manejar(req, store, claveEquipo, opciones) {
   if (!claveEquipo || !normalizarClave(claveEquipo)) {
     return respuesta(500, { error: 'Falta configurar la variable AGROLACAU_CLAVE en Netlify.' });
   }
@@ -44,7 +66,13 @@ export async function manejar(req, store, claveEquipo) {
       var escritura = actual
         ? await store.setJSON(CLAVE_BLOB, combinado, { onlyIfMatch: actual.etag })
         : await store.setJSON(CLAVE_BLOB, combinado, { onlyIfNew: true });
-      if (escritura.modified) return respuesta(200, combinado);
+      if (escritura.modified) {
+        var bajos = nuevosBajos(actual && actual.data, combinado);
+        if (bajos.length && opciones && opciones.alBajarStock) {
+          try { await opciones.alBajarStock(bajos); } catch (e) { console.error('No se pudo avisar del stock bajo', e); }
+        }
+        return respuesta(200, combinado);
+      }
     }
     return respuesta(409, { error: 'Muchos cambios al mismo tiempo, se reintenta en un momento.' });
   }
