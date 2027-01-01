@@ -50,7 +50,7 @@
 
   var CLAVE = 'agrolacau-v1';
   var CLAVE_EQUIPO = 'agrolacau-clave-equipo';
-  var COLECCIONES = ['lotes', 'monitoreos', 'aplicaciones', 'lugares'];
+  var COLECCIONES = ['lotes', 'monitoreos', 'aplicaciones', 'lugares', 'productos', 'movimientos'];
 
   // Estado de la sincronización con el equipo.
   var sync = { estado: 'desconectado', mensaje: '', ultima: null, pendiente: false, enCurso: false, repetir: false, temporizador: null };
@@ -2193,15 +2193,40 @@
     return JSON.stringify(datosCompartidos()) !== antes;
   }
 
-  function pedirAlServidor(metodo, clave, cuerpo) {
+  function pedirAlServidor(metodo, clave, cuerpo, version) {
+    var headers = { 'Content-Type': 'application/json', 'X-Clave': encodeURIComponent(clave) };
+    if (version) headers['X-Version'] = version;
     return fetch('/api/datos', {
       method: metodo,
       cache: 'no-store',
-      headers: { 'Content-Type': 'application/json', 'X-Clave': encodeURIComponent(clave) },
+      headers: headers,
       body: cuerpo ? JSON.stringify(cuerpo) : undefined
     }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (j) { return { estado: r.status, datos: j }; });
+      var v = r.headers.get('x-version');
+      if (r.status === 304) return { estado: 304, datos: null, version: v };
+      return r.json().catch(function () { return {}; }).then(function (j) { return { estado: r.status, datos: j, version: v }; });
     });
+  }
+
+  // Lo que cambió en este teléfono desde la última subida (así no se manda todo cada vez).
+  function cambiosPendientes() {
+    var desde = datos.syncSubida || 0;
+    var cambios = { borrados: {} };
+    var hay = false;
+    COLECCIONES.forEach(function (col) {
+      // La primera vez (desde = 0) se sube todo, también lo guardado sin fecha de modificación.
+      cambios[col] = datos[col].filter(function (r) { return !desde || (r.actualizado || 0) > desde; });
+      if (cambios[col].length) hay = true;
+      var b = datos.borrados[col] || {};
+      cambios.borrados[col] = {};
+      Object.keys(b).forEach(function (id) { if (!desde || b[id] > desde) { cambios.borrados[col][id] = b[id]; hay = true; } });
+    });
+    if (!desde || (datos.umbralesActualizado || 0) > desde) {
+      cambios.umbrales = datos.umbrales;
+      cambios.umbralesActualizado = datos.umbralesActualizado;
+      hay = true;
+    }
+    return hay || !desde ? cambios : null;
   }
 
   function mensajeDeError(r) {
@@ -2221,10 +2246,17 @@
     if (sync.enCurso) { sync.repetir = true; return; }
     sync.enCurso = true;
     sync.pendiente = false;
-    cambiarEstadoSync('sincronizando');
-    pedirAlServidor('POST', clave, datosCompartidos()).then(function (r) {
-      if (r.estado === 200) {
-        var cambio = aplicarDelServidor(r.datos);
+    var inicio = Date.now();
+    var cambios = cambiosPendientes();
+    // Con cambios propios se suben; si no, solo se pregunta si hay novedades (sin descargar si no las hay).
+    var pedido = cambios ? pedirAlServidor('POST', clave, cambios) : pedirAlServidor('GET', clave, null, datos.syncVersion);
+    if (cambios || !sync.ultima) cambiarEstadoSync('sincronizando');
+    pedido.then(function (r) {
+      if (r.estado === 200 || r.estado === 304) {
+        var cambio = r.estado === 200 && aplicarDelServidor(r.datos);
+        if (cambios) datos.syncSubida = inicio;
+        if (r.version) datos.syncVersion = r.version;
+        guardarLocal();
         sync.ultima = new Date();
         cambiarEstadoSync('ok');
         if (cambio) refrescar();
@@ -2342,6 +2374,9 @@
       guardarLocal();
     }
     datosDelEquipo = null;
+    datos.syncSubida = reemplazo ? Date.now() : 0;
+    datos.syncVersion = null;
+    guardarLocal();
     guardarClaveEquipo(clave);
     sync.estado = 'sincronizando';
     sincronizar();

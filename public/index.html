@@ -35,7 +35,19 @@
 <script src="/app.js"></script>
 <script>
   // Modo sin señal: guarda la app en el teléfono y avisa cuando no hay conexión.
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js');
+    // La app abre con la versión guardada; si en segundo plano llegó una nueva, se ofrece actualizar.
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      if (!e.data || e.data.tipo !== 'nueva-version' || document.getElementById('nueva-version')) return;
+      var aviso = document.createElement('div');
+      aviso.id = 'nueva-version';
+      aviso.className = 'nueva-version';
+      aviso.innerHTML = '<span>Hay una versión nueva de la app.</span><button type="button">Actualizar</button>';
+      aviso.querySelector('button').onclick = function () { location.reload(); };
+      document.body.appendChild(aviso);
+    });
+  }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   function avisoConexion() { document.getElementById('sin-conexion').hidden = navigator.onLine; }
   window.addEventListener('online', avisoConexion);

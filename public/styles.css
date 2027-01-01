@@ -316,3 +316,9 @@ a.dato { text-decoration: none; color: inherit; }
 }
 .toast.alerta { background: var(--rojo); }
 .toast.saliendo { opacity: 0; transform: translateY(10px); }
+
+/* Aviso de versión nueva */
+.nueva-version { position: fixed; left: 16px; right: 16px; top: 70px; max-width: 560px; margin: 0 auto; z-index: 60; display: flex; align-items: center; gap: 10px;
+  background: var(--blanco); color: var(--texto); border: 1px solid var(--borde); border-radius: 12px; padding: 10px 12px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); font-weight: 600; font-size: 14px; }
+.nueva-version span { flex: 1; }
+.nueva-version button { background: var(--verde-oscuro); color: var(--blanco); padding: 8px 14px; }

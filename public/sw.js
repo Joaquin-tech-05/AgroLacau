@@ -1,6 +1,6 @@
 // Service worker: guarda la app en el teléfono para que abra sin señal.
 // Al cambiar archivos de la app, subir VERSION para que los teléfonos descarguen la nueva.
-var VERSION = 'v5';
+var VERSION = 'v6';
 var CACHE_APP = 'agrolacau-app-' + VERSION;
 var CACHE_FUENTES = 'agrolacau-fuentes';
 var CACHE_MAPA = 'agrolacau-mapa';
@@ -72,21 +72,38 @@ self.addEventListener('fetch', function (e) {
 
   if (url.origin !== location.origin || url.pathname.indexOf('/api/') === 0) return;
 
-  // Archivos de la app: con señal se busca la versión nueva (y se guarda); sin señal, la guardada.
-  e.respondWith(
-    fetch(req).then(function (r) {
-      if (r.ok) {
-        var copia = r.clone();
-        caches.open(CACHE_APP).then(function (c) { c.put(req, copia); });
+  // Archivos de la app: se abren al instante desde el teléfono y, en segundo plano, se busca la versión nueva.
+  // Si cambió, se avisa a la app para que ofrezca actualizar (la versión nueva queda lista para la próxima vez).
+  e.respondWith(caches.open(CACHE_APP).then(function (c) {
+    var clave = req.mode === 'navigate' ? '/' : req;
+    return c.match(clave, { ignoreSearch: true }).then(function (guardada) {
+      var red = fetch(req).then(function (r) {
+        if (r.ok && r.type === 'basic') {
+          c.put(clave, r.clone());
+          var antes = guardada && guardada.headers.get('etag');
+          var ahora = r.headers.get('etag');
+          if (antes && ahora && antes !== ahora && ARCHIVOS_PRINCIPALES.indexOf(url.pathname) !== -1) avisarNuevaVersion();
+        }
+        return r;
+      }).catch(function () { return null; });
+      if (guardada) {
+        e.waitUntil(red);
+        return guardada;
       }
-      return r;
-    }).catch(function () {
-      return caches.match(req, { ignoreSearch: true }).then(function (guardada) {
-        return guardada || (req.mode === 'navigate' ? caches.match('/index.html') : undefined);
+      return red.then(function (r) {
+        return r || (req.mode === 'navigate' ? c.match('/index.html') : Response.error());
       });
-    })
-  );
+    });
+  }));
 });
+
+var ARCHIVOS_PRINCIPALES = ['/', '/index.html', '/app.js', '/styles.css', '/combinar.js', '/stock.js'];
+
+function avisarNuevaVersion() {
+  self.clients.matchAll({ type: 'window' }).then(function (ventanas) {
+    ventanas.forEach(function (v) { v.postMessage({ tipo: 'nueva-version' }); });
+  });
+}
 
 // Evita que las imágenes del mapa llenen el teléfono: borra las más viejas pasado el máximo.
 var guardadasDesdeRecorte = 0;

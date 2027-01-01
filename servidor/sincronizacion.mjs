@@ -14,11 +14,11 @@ function normalizarClave(clave) {
   return clave.trim().toLowerCase();
 }
 
-function respuesta(estado, cuerpo) {
-  return new Response(JSON.stringify(cuerpo), {
-    status: estado,
-    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }
-  });
+function respuesta(estado, cuerpo, version) {
+  var headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+  if (version) headers['X-Version'] = version;
+  // 304: "no cambió nada desde tu última versión", sin cuerpo.
+  return new Response(estado === 304 ? null : JSON.stringify(cuerpo), { status: estado, headers: headers });
 }
 
 // Clave del equipo correcta (o la respuesta de error que corresponde).
@@ -51,8 +51,11 @@ export async function manejar(req, store, claveEquipo, opciones) {
   }
 
   if (req.method === 'GET') {
-    var guardado = await store.get(CLAVE_BLOB, { type: 'json' });
-    return respuesta(200, guardado || {});
+    var guardado = await store.getWithMetadata(CLAVE_BLOB, { type: 'json' });
+    var version = guardado && guardado.etag;
+    // El teléfono manda la versión que ya tiene: si es la misma, no se descargan los datos otra vez.
+    if (version && req.headers.get('x-version') === version) return respuesta(304, null, version);
+    return respuesta(200, (guardado && guardado.data) || {}, version);
   }
 
   if (req.method === 'POST') {
@@ -71,7 +74,8 @@ export async function manejar(req, store, claveEquipo, opciones) {
         if (bajos.length && opciones && opciones.alBajarStock) {
           try { await opciones.alBajarStock(bajos); } catch (e) { console.error('No se pudo avisar del stock bajo', e); }
         }
-        return respuesta(200, combinado);
+        var nueva = await store.getWithMetadata(CLAVE_BLOB, { type: 'json' });
+        return respuesta(200, combinado, nueva && nueva.etag);
       }
     }
     return respuesta(409, { error: 'Muchos cambios al mismo tiempo, se reintenta en un momento.' });
